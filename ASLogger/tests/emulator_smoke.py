@@ -155,12 +155,12 @@ def main(apk):
     if nmea:
         adb("shell", "rm", NMEA)
         inject(-4.475, 48.395, "3:4:7")
-        try:
-            recreated_nmea = wait_for("NMEA recreation", lambda: read_file(NMEA), timeout=20)
-            assert "$" in recreated_nmea, "recreated NMEA file contains no sentence"
+        if sentence in nmea:
+            adb("emu", "geo", "nmea", sentence)
+            wait_for("NMEA recreation", lambda: sentence in read_file(NMEA), timeout=20)
             print("NMEA recreated after deletion", flush=True)
-        except AssertionError:
-            print("NMEA recreation not observed; emulator may not have delivered a new sentence", flush=True)
+        else:
+            print("NMEA recreation inconclusive: injected sentence was not delivered before deletion", flush=True)
 
     adb("shell", "am", "force-stop", PACKAGE)
     time.sleep(2)

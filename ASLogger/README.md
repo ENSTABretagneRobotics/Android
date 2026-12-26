@@ -47,7 +47,7 @@ different machine or GitHub Actions runner normally has a different generated
 key and likewise cannot update an existing installation. Keep your own
 `~/.android/debug.keystore` securely if you need compatible local updates; do
 not commit or publish it. The checked-in APK's signing certificate SHA-256 is
-`2d9856fd585d796228bf7ae83636271cbe24ae0ff080e2267ef66badbe100718`.
+`203b3879c147582928051d8182207792750282b552914ee54b5894bb29a602f2`.
 
 ## Build
 
@@ -68,13 +68,13 @@ publishing configuration. Only lint's Google Play target-SDK requirement is
 disabled for this standalone application.
 
 The `ASLogger APK` GitHub Actions workflow builds and uploads the APK before
-running its separate Android 17 emulator job. Artifacts are available from the
+running its separate Android 15 emulator job. Artifacts are available from the
 workflow run while GitHub retains them. Repository Actions policies may
 require an authorized maintainer to approve a run.
 
 ## Compatibility and validation
 
-The workflow includes an Android 17 emulator smoke test for installation,
+The workflow includes an Android 15 emulator smoke test for installation,
 permissions, offline GPS and accelerometer input, foreground screen-off
 recording, deletion and recreation, force-stop and append on restart; NMEA,
 gyroscope and orientation are checked when the emulator delivers them. See
