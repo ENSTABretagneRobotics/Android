@@ -39,6 +39,15 @@ def tap_ui(*terms):
     if "<?xml" not in xml:
         return False
     root = ET.fromstring(xml[xml.find("<?xml"):])
+    if any("Pixel Launcher isn't responding" in node.get("text", "") for node in root.iter()):
+        for node in root.iter():
+            if node.get("resource-id") == "android:id/aerr_close":
+                bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                if len(bounds) == 4:
+                    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+                        str((bounds[1] + bounds[3]) // 2))
+                    print("Dismissed emulator launcher ANR", flush=True)
+                    return False
     for node in root.iter():
         if any(term.lower() in (node.get("resource-id", "") + " "
                                + node.get("text", "")).lower() for term in terms):
