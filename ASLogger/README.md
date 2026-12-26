@@ -47,7 +47,7 @@ different machine or GitHub Actions runner normally has a different generated
 key and likewise cannot update an existing installation. Keep your own
 `~/.android/debug.keystore` securely if you need compatible local updates; do
 not commit or publish it. The checked-in APK's signing certificate SHA-256 is
-`203b3879c147582928051d8182207792750282b552914ee54b5894bb29a602f2`.
+`e3086a30ccf5194a4829be77865de6724b8b421f39830ac4a9c49921d6cdf28f`.
 
 ## Build
 
@@ -74,10 +74,16 @@ require an authorized maintainer to approve a run.
 
 ## Compatibility and validation
 
-The workflow includes an Android 15 emulator smoke test for installation,
-permissions, offline GPS and accelerometer input, foreground screen-off
-recording, deletion and recreation, force-stop and append on restart; NMEA,
-gyroscope and orientation are checked when the emulator delivers them. See
-the workflow run for actual results. Multi-hour recording and the historical
-Android 4.1.2 devices have not been verified with this build. Android 4.1.2
-is below this build's minimum SDK.
+The checked-in APK is the Gradle release artifact tested in
+[run 52012094251](https://github.com/ENSTABretagneRobotics/Android/actions/runs/52012094251).
+Its SHA-256 is
+`f78909fec5470fa7656ee61f64b00fcdd8d0f5e3bc06ac34a505e48568ba842c`;
+it uses APK Signature Scheme v2 and is not debuggable.
+
+On an Android 15 emulator the APK installed normally, requested permissions,
+recorded offline simulated GPS, NMEA, orientation, gyroscope and accelerometer
+values, continued recording with the screen off and ASLogger in the foreground,
+recreated both files after deletion, stopped after force-stop, and appended
+after restart. This was a short smoke test, not a multi-hour endurance test.
+This build has not been tested on physical devices, other Android versions, or
+the historical Android 4.1.2 devices. Android 4.1.2 is below the minimum SDK.

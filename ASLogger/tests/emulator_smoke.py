@@ -32,8 +32,12 @@ def wait_for(description, fn, timeout=60):
 
 
 def tap_ui(*terms):
-    adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml")
-    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml")
+    dump = adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
+    if "dumped to" not in dump:
+        return False
+    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
+    if "<?xml" not in xml:
+        return False
     root = ET.fromstring(xml[xml.find("<?xml"):])
     for node in root.iter():
         if any(term.lower() in (node.get("resource-id", "") + " "
