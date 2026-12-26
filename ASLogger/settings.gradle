@@ -1,5 +1,9 @@
 pluginManagement {
     repositories {
+        maven {
+            url 'http://mirrors.tencent.com/nexus/repository/maven-public/'
+            allowInsecureProtocol = true
+        }
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -9,6 +13,9 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        maven {
+            url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/'
+        }
         google()
         mavenCentral()
     }

@@ -2,8 +2,8 @@
 
 ## Build and installation
 
-The Gradle project uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.7.3,
-Android SDK platform 35 and build tools 35.0.0. From this directory run
+The Gradle project uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.5.2,
+Android SDK platform 34 and build tools 34.0.0. From this directory run
 `gradle --no-daemon assembleDebug`. The APK is
 `build/outputs/apk/debug/ASLogger-debug.apk` (the exact filename can depend
 on the Gradle project name). The GitHub Actions workflow uploads the APK as
@@ -54,7 +54,7 @@ force-stop it when finished; it does not register to start after reboot.
 ## Compatibility status
 
 The configured minimum SDK is 24 (Android 7), target SDK is 30 (Android 11),
-and compile SDK is 35. Target 30 is used to preserve direct file access
+and compile SDK is 34. Target 30 is used to preserve direct file access
 and the existing Activity architecture while avoiding the install block
 for older target SDKs on current Android. It is not a Google Play target.
 The historical 4.1.2 devices are below the configured minimum.

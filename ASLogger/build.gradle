@@ -1,11 +1,23 @@
-plugins {
-    id 'com.android.application' version '8.7.3'
+buildscript {
+    repositories {
+        maven {
+            url 'http://mirrors.tencent.com/nexus/repository/maven-public/'
+            allowInsecureProtocol = true
+        }
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.5.2'
+    }
 }
+
+apply plugin: 'com.android.application'
 
 android {
     namespace 'com.example.aslogger'
-    compileSdk 35
-    buildToolsVersion '35.0.0'
+    compileSdk 34
+    buildToolsVersion '34.0.0'
 
     defaultConfig {
         applicationId 'com.example.aslogger'
