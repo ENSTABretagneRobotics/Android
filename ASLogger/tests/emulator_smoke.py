@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Exercise the release APK on a fresh Android emulator."""
+
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PACKAGE = "com.example.aslogger"
+ACTIVITY = PACKAGE + "/.MainActivity"
+LOG = "/sdcard/Download/log.txt"
+NMEA = "/sdcard/Download/nmea.txt"
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, check=check).stdout
+
+
+def wait_for(description, fn, timeout=60):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = fn()
+        if result:
+            return result
+        time.sleep(1)
+    raise AssertionError("Timed out waiting for " + description)
+
+
+def tap_ui(*terms):
+    adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml")
+    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml")
+    root = ET.fromstring(xml[xml.find("<?xml"):])
+    for node in root.iter():
+        if any(term.lower() in (node.get("resource-id", "") + " "
+                               + node.get("text", "")).lower() for term in terms):
+            bounds = re.findall(r"\d+", node.get("bounds", ""))
+            if len(bounds) == 4:
+                x1, y1, x2, y2 = map(int, bounds)
+                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                return True
+    return False
+
+
+def read_file(path):
+    result = subprocess.run(["adb", "exec-out", "cat", path], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    return result.stdout.decode("utf-8", errors="replace") if result.returncode == 0 else ""
+
+
+def rows(text):
+    result = []
+    for line in text.splitlines():
+        parts = line.split(";")
+        if len(parts) == 17 and parts[-1] == "":
+            try:
+                result.append([float(value) for value in parts[:-1]])
+            except ValueError:
+                pass
+    return result
+
+
+def inject(longitude, latitude, acceleration):
+    print(adb("emu", "geo", "fix", str(longitude), str(latitude), "12").strip(), flush=True)
+    print(adb("emu", "sensor", "set", "acceleration", acceleration).strip(), flush=True)
+
+
+def main(apk):
+    print(adb("shell", "getprop", "ro.build.version.release").strip(), flush=True)
+    print(adb("install", apk).strip(), flush=True)
+    adb("shell", "svc", "wifi", "disable")
+    adb("shell", "svc", "data", "disable")
+    adb("shell", "am", "start", "-n", ACTIVITY)
+    wait_for("location permission prompt",
+             lambda: tap_ui("permission_allow_foreground_only_button",
+                            "permission_allow_button", "while using the app"))
+    wait_for("all-files explanation", lambda: tap_ui("Continue"))
+    wait_for("all-files settings", lambda: tap_ui("switch_widget"))
+    wait_for("all-files access", lambda: "allow" in adb(
+        "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower())
+    adb("shell", "input", "keyevent", "BACK")
+
+    inject(-4.49, 48.38, "1:2:8")
+    wait_for("first location", lambda: any(
+        abs(row[2] - 48.38) < 0.001 and abs(row[3] + 4.49) < 0.001
+        for row in rows(read_file(LOG))))
+    first = read_file(LOG)
+    assert "systemNanoTime (in ns);utcMilliTime (in ms);" in first
+    assert any(row[1] > 0 for row in rows(first)), "GPS UTC timestamp missing"
+    wait_for("first acceleration", lambda: any(
+        abs(row[13] - 1) < 0.2 and abs(row[14] - 2) < 0.2
+        for row in rows(read_file(LOG))))
+
+    adb("shell", "input", "keyevent", "HOME")
+    inject(-4.48, 48.39, "3:4:7")
+    wait_for("background location and acceleration", lambda: any(
+        abs(row[2] - 48.39) < 0.001 and abs(row[3] + 4.48) < 0.001
+        and abs(row[13] - 3) < 0.2 and abs(row[14] - 4) < 0.2
+        for row in rows(read_file(LOG))))
+
+    adb("shell", "input", "keyevent", "SLEEP")
+    time.sleep(2)
+    power = adb("shell", "dumpsys", "power")
+    print("Power state after sleep:", "\n".join(
+        line.strip() for line in power.splitlines()
+        if "mWakefulness=" in line or "Display Power: state=" in line), flush=True)
+    assert "mWakefulness=Asleep" in power or "Display Power: state=OFF" in power, "screen did not turn off"
+    before_sleep = read_file(LOG)
+    inject(-4.47, 48.40, "5:6:5")
+    wait_for("screen-off location and acceleration", lambda: any(
+        abs(row[2] - 48.40) < 0.001 and abs(row[3] + 4.47) < 0.001
+        and abs(row[13] - 5) < 0.2 and abs(row[14] - 6) < 0.2
+        for row in rows(read_file(LOG)[len(before_sleep):])))
+    after_sleep = read_file(LOG)
+    assert after_sleep.startswith(first) and after_sleep.startswith(before_sleep)
+    times = [row[0] for row in rows(after_sleep)]
+    assert len(times) > 3 and all(a <= b for a, b in zip(times, times[1:])), "non-monotonic system timestamps"
+
+    nmea = read_file(NMEA)
+    print("NMEA:", "received %d bytes" % len(nmea) if nmea else "not delivered by emulator", flush=True)
+    if nmea:
+        assert "$" in nmea, "NMEA file contains no sentence"
+
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(2)
+    stopped = read_file(LOG)
+    time.sleep(3)
+    assert read_file(LOG) == stopped, "recording continued after force-stop"
+    adb("shell", "input", "keyevent", "WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-n", ACTIVITY)
+    wait_for("restart appending another header",
+             lambda: read_file(LOG)[len(stopped):].startswith("systemNanoTime (in ns);"))
+    inject(-4.46, 48.41, "7:8:4")
+    wait_for("recording after restart", lambda: any(
+        abs(row[2] - 48.41) < 0.001 and abs(row[3] + 4.46) < 0.001
+        for row in rows(read_file(LOG)[len(stopped):])))
+    assert read_file(LOG).startswith(stopped), "restart did not append"
+    adb("shell", "am", "force-stop", PACKAGE)
+    print("PASS: install, permissions, offline, GPS, accelerometer, background, screen off, stop and append", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    except Exception:
+        print(adb("logcat", "-d", "-t", "500", check=False), file=sys.stderr)
+        raise
