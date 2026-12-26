@@ -75,20 +75,29 @@ def wait_for(description, fn, timeout=60):
                          + "\nDevice state:\n" + device_state())
 
 
-def enter_text(resource_id, value):
-    root = ui_root()
-    if root is None:
-        raise AssertionError("Could not read the GPSSMS screen")
+def bounds_for(root, resource_id):
     for node in root.iter():
         if resource_id in node.get("resource-id", ""):
             bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
             if len(bounds) == 4:
-                adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
-                    str((bounds[1] + bounds[3]) // 2))
-                adb("shell", "input", "text", value.replace(" ", "%s"))
-                adb("shell", "input", "keyevent", "BACK")
-                return
-    raise AssertionError("Could not find input " + resource_id)
+                return bounds
+    raise AssertionError("Could not find view " + resource_id)
+
+
+def tap_bounds(bounds):
+    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+        str((bounds[1] + bounds[3]) // 2))
+
+
+def enter_configuration(root):
+    views = {name: bounds_for(root, name) for name in
+             ("phoneEditText", "smsEditText", "periodEditText", "updateButton")}
+    for name, value in (("phoneEditText", "5554"),
+                        ("smsEditText", "TEST"), ("periodEditText", "3600")):
+        tap_bounds(views[name])
+        adb("shell", "input", "text", value.replace(" ", "%s"))
+        adb("shell", "input", "keyevent", "BACK")
+    tap_bounds(views["updateButton"])
 
 
 def inject(longitude, latitude):
@@ -121,6 +130,8 @@ def main(apk):
     initial_ui = ui_text().lower()
     assert "latitude" in initial_ui and "longitude" in initial_ui, \
         "coordinate fields changed before the first injected GPS fix"
+    initial_root = ui_root()
+    assert initial_root is not None, "could not read initial GPSSMS layout"
     print("First-launch location and SMS permissions granted; coordinate labels remain unchanged before a fix",
           flush=True)
 
@@ -132,10 +143,7 @@ def main(apk):
     assert "permission_allow" not in ui_text().lower(), "permission prompt repeated"
 
     adb("shell", "appops", "set", PACKAGE, "android:fine_location", "ignore")
-    enter_text("phoneEditText", "5554")
-    enter_text("smsEditText", "GPSSMS emulator test")
-    enter_text("periodEditText", "3600")
-    assert tap_ui("updateButton"), "could not tap Update"
+    enter_configuration(initial_root)
     wait_for("SMS configuration", lambda: "Status : Configured" in ui_text()
              or "Status : Sent on" in ui_text() or "Status : Error" in ui_text())
     time.sleep(3)
