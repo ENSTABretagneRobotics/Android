@@ -38,7 +38,8 @@ def tap_ui(*terms):
         return False
     for node in root.iter():
         value = (node.get("resource-id", "") + " " + node.get("text", "")).lower()
-        if any(term.lower() in value for term in terms):
+        if node.get("clickable") == "true" and any(
+                term.lower() in value for term in terms):
             bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
             if len(bounds) == 4:
                 adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
