@@ -1,13 +1,15 @@
 package com.example.aslogger;
 
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
-import java.io.PrintWriter;
+import java.io.IOException;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -17,14 +19,23 @@ import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Menu;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
+
+	private static final int REQUEST_PERMISSIONS = 1;
+	private boolean recording;
+	private boolean awaitingStorageSettings;
+	private boolean storageErrorReported;
 
 	private PowerManager powerManager;
 	private PowerManager.WakeLock sdwl;
@@ -91,15 +102,6 @@ public class MainActivity extends Activity {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
 
-		// Dim screen and prevent CPU sleep...
-		powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
-		sdwl = powerManager.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, this
-				.getApplication().toString());
-		pwl = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, this
-				.getApplication().toString());
-		sdwl.acquire();
-		pwl.acquire();
-
 		systemNanoTimeTextView = (TextView) findViewById(R.id.systemNanoTimeTextView);
 
 		utcMilliTimeTextView = (TextView) findViewById(R.id.utcMilliTimeTextView);
@@ -123,25 +125,80 @@ public class MainActivity extends Activity {
 
 		nmeaTextView = (TextView) findViewById(R.id.nmeaTextView);
 
-		// Set up file header.
+		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+		requestRecordingPermissions();
+	}
 
-		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
-		PrintWriter out = null;
-		try {
-			out = new PrintWriter(
-					new BufferedWriter(new FileWriter(file, true)));
-			out.println("systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
-		} catch (Exception e) {
+	private void requestRecordingPermissions() {
+		if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+				|| (Build.VERSION.SDK_INT <= 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)) {
+			if (Build.VERSION.SDK_INT <= 29) {
+				requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION,
+						Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.WRITE_EXTERNAL_STORAGE }, REQUEST_PERMISSIONS);
+			} else {
+				requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION,
+						Manifest.permission.ACCESS_COARSE_LOCATION }, REQUEST_PERMISSIONS);
+			}
+			return;
+		}
+		if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+			new AlertDialog.Builder(this)
+					.setMessage("ASLogger needs all files access to append to Downloads/log.txt and Downloads/nmea.txt.")
+					.setPositiveButton("Settings", (dialog, which) -> {
+						awaitingStorageSettings = true;
+						Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+								Uri.parse("package:" + getPackageName()));
+						startActivity(intent);
+					})
+					.setNegativeButton("Cancel", (dialog, which) ->
+							Toast.makeText(this, "Storage access is required to record.", Toast.LENGTH_LONG).show())
+					.show();
+			return;
+		}
+		startRecording();
+	}
 
-		} finally {
-			if (out != null) {
-				out.close();
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode == REQUEST_PERMISSIONS) {
+			if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+					&& (Build.VERSION.SDK_INT > 29 || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED)) {
+				requestRecordingPermissions();
+			} else {
+				Toast.makeText(this, "Precise location and storage access are required to record.", Toast.LENGTH_LONG).show();
 			}
 		}
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		if (awaitingStorageSettings) {
+			awaitingStorageSettings = false;
+			if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+				startRecording();
+			} else {
+				Toast.makeText(this, "Storage access is required to record.", Toast.LENGTH_LONG).show();
+			}
+		}
+	}
+
+	private void startRecording() {
+		if (recording) return;
+		recording = true;
+
+		// Dim screen and prevent CPU sleep...
+		powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
+		sdwl = powerManager.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, this
+				.getApplication().toString());
+		pwl = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, this
+				.getApplication().toString());
+		sdwl.acquire();
+		pwl.acquire();
+
+		// Set up file header.
+		appendToFile("log.txt", "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
 		 
 		// Get the Location Manager.
 		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -151,25 +208,7 @@ public class MainActivity extends Activity {
 		/*nmeaListener = new GpsStatus.NmeaListener() {
 			public void onNmeaReceived(long timestamp, String nmea) {
 
-				// Specific NMEA raw data file.
-
-				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
-				PrintWriter out = null;
-				try {
-					out = new PrintWriter(new BufferedWriter(new FileWriter(
-							file, true)));
-					out.println(nmea);
-				} catch (Exception e) {
-
-				} finally {
-					if (out != null) {
-						out.close();
-					}
-				}
+				appendToFile("nmea.txt", nmea);
 				nmeaTextView.setText(nmea);
 			}
 		};
@@ -180,25 +219,7 @@ public class MainActivity extends Activity {
 		onNmeaMessageListener = new OnNmeaMessageListener() {
 			public void onNmeaMessage(String nmea, long timestamp) {
 
-				// Specific NMEA raw data file.
-
-				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
-				PrintWriter out = null;
-				try {
-					out = new PrintWriter(new BufferedWriter(new FileWriter(
-							file, true)));
-					out.println(nmea);
-				} catch (Exception e) {
-
-				} finally {
-					if (out != null) {
-						out.close();
-					}
-				}
+				appendToFile("nmea.txt", nmea);
 				nmeaTextView.setText(nmea);
 			}
 		};
@@ -316,12 +337,17 @@ public class MainActivity extends Activity {
 
 		sensorManager.registerListener(accelerometerListener, accelerometer,
 				SensorManager.SENSOR_DELAY_NORMAL);
+
+		if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+			enableLocationSettings();
+		}
 	}
 
 	@Override
 	public void onDestroy() {
 		super.onDestroy(); // Always call the superclass method first.
 
+		if (!recording) return;
 		sensorManager.unregisterListener(accelerometerListener);
 		sensorManager.unregisterListener(gyroscopeListener);
 		sensorManager.unregisterListener(orientationListener);
@@ -340,46 +366,29 @@ public class MainActivity extends Activity {
 	}
 
 	@Override
-	protected void onStart() {
-		super.onStart(); // Always call the superclass method first.
-
-		// The activity is either being restarted or started for the first time
-		// so this is where we should make sure that GPS is enabled.
-
-		// Check if GPS is enabled.
-		boolean gpsEnabled = locationManager
-				.isProviderEnabled(LocationManager.GPS_PROVIDER);
-		if (!gpsEnabled) {
-			// Allow the user to enable manually GPS.
-			enableLocationSettings();
-		}
-	}
-
-	@Override
 	protected void onStop() {
 		super.onStop(); // Always call the superclass method first.
 	}
 
 	private void saveToFile() {
-		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
-		PrintWriter out = null;
-		try {
-			out = new PrintWriter(
-					new BufferedWriter(new FileWriter(file, true)));
-			out.println(systemNanoTime + ";" + utcMilliTime + ";" + latitude
+		appendToFile("log.txt", systemNanoTime + ";" + utcMilliTime + ";" + latitude
 					+ ";" + longitude + ";" + altitude + ";" + speed + ";"
 					+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
 					+ gyrx + ";" + gyry + ";" + gyrz + ";" + accx + ";" + accy
 					+ ";" + accz + ";");
-		} catch (Exception e) {
+	}
 
-		} finally {
-			if (out != null) {
-				out.close();
+	private void appendToFile(String name, String line) {
+		File file = new File(Environment.getExternalStoragePublicDirectory(
+				Environment.DIRECTORY_DOWNLOADS), name);
+		try (FileWriter out = new FileWriter(file, true)) {
+			out.write(line);
+			out.write(System.getProperty("line.separator"));
+		} catch (IOException | SecurityException e) {
+			Log.e("ASLogger", "Cannot write " + file, e);
+			if (!storageErrorReported) {
+				storageErrorReported = true;
+				Toast.makeText(this, "Cannot write to Downloads. Recording may be incomplete.", Toast.LENGTH_LONG).show();
 			}
 		}
 	}
