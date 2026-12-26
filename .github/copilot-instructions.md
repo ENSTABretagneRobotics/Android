@@ -79,6 +79,21 @@ If a build or test fails:
 Do not repeatedly run failing commands without a relevant change
 or a new hypothesis.
 
+Whenever practical, perform iterative builds and tests directly
+in the agent's development environment.
+
+Do not make development progress unnecessarily dependent on
+separate GitHub Actions workflow runs that require human approval.
+
+Use GitHub Actions workflows to provide reproducible builds,
+automated validation, and downloadable artifacts.
+
+If workflow execution requires human authorization, identify
+the exact approval required.
+
+Do not create additional branches or pull requests merely to
+circumvent approval requirements.
+
 Do not remove functionality, weaken tests, or suppress errors
 merely to obtain successful builds or tests.
 
