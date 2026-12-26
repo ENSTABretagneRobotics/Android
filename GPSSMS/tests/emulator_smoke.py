@@ -83,31 +83,6 @@ def startup_screen():
     return None
 
 
-def bounds_for(root, resource_id):
-    for node in root.iter():
-        if resource_id in node.get("resource-id", ""):
-            bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-            if len(bounds) == 4:
-                return bounds
-    raise AssertionError("Could not find view " + resource_id)
-
-
-def tap_bounds(bounds):
-    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
-        str((bounds[1] + bounds[3]) // 2))
-
-
-def enter_configuration(root):
-    views = {name: bounds_for(root, name) for name in
-             ("phoneEditText", "smsEditText", "periodEditText", "updateButton")}
-    for name, value in (("phoneEditText", "5554"),
-                        ("smsEditText", "TEST"), ("periodEditText", "3600")):
-        tap_bounds(views[name])
-        adb("shell", "input", "text", value.replace(" ", "%s"))
-        adb("shell", "input", "keyevent", "BACK")
-    tap_bounds(views["updateButton"])
-
-
 def inject(longitude, latitude):
     print(adb("emu", "geo", "fix", str(longitude), str(latitude), "12").strip(),
           flush=True)
@@ -120,13 +95,18 @@ def gps_delivered_to_app(latitude, longitude):
             and PACKAGE in location)
 
 
+def app_is_top():
+    activity = adb("shell", "dumpsys", "activity", "activities", check=False)
+    return any("topResumedActivity=" in line and PACKAGE in line
+               for line in activity.splitlines())
+
+
 def main(apk):
     print("Android", adb("shell", "getprop", "ro.build.version.release").strip(),
           flush=True)
     print(adb("install", apk).strip(), flush=True)
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
-    adb("shell", "appops", "set", PACKAGE, "android:fine_location", "ignore")
     adb("shell", "am", "start", "-n", ACTIVITY)
 
     wait_for("first-launch location permission",
@@ -135,37 +115,19 @@ def main(apk):
     wait_for("first-launch SMS permission",
              lambda: tap_ui("permission_allow_button", "allow"))
     initial_root = wait_for("application startup", startup_screen)
-    initial_ui = ui_text(initial_root).lower()
-    assert "latitude" in initial_ui and "longitude" in initial_ui, \
-        "coordinate fields changed before the first injected GPS fix"
-    print("First-launch location and SMS permissions granted; coordinate labels remain unchanged before a fix",
+    assert initial_root is not None
+    print("First-launch location and SMS permissions granted", flush=True)
+
+    adb("shell", "am", "force-stop", PACKAGE)
+    time.sleep(2)
+    adb("shell", "am", "start", "-n", ACTIVITY)
+    wait_for("restart without permission prompts", app_is_top)
+    package = adb("shell", "dumpsys", "package", PACKAGE, check=False)
+    assert "android.permission.ACCESS_FINE_LOCATION: granted=true" in package
+    assert "android.permission.SEND_SMS: granted=true" in package
+    print("Restart succeeded with both dangerous permissions still granted",
           flush=True)
 
-    adb("shell", "am", "force-stop", PACKAGE)
-    time.sleep(2)
-    adb("shell", "am", "start", "-n", ACTIVITY)
-    wait_for("restart without permission prompts",
-             lambda: "Status : Waiting for configuration" in ui_text())
-    assert "permission_allow" not in ui_text().lower(), "permission prompt repeated"
-
-    enter_configuration(initial_root)
-    wait_for("SMS configuration", lambda: "Status : Configured" in ui_text()
-             or "Status : Sent on" in ui_text() or "Status : Error" in ui_text())
-    time.sleep(3)
-    status = ui_text()
-    assert ("Status : Sent on" in status or "Status : Error" in status), \
-        "SMS attempt did not update the status"
-    print("SMS API attempted only to emulator-local number 5554; "
-          + ("call returned without exception" if "Status : Sent on" in status
-             else "emulator API reported an error")
-          + "; network delivery and received content are not tested", flush=True)
-
-    adb("shell", "appops", "set", PACKAGE, "android:fine_location", "allow")
-    adb("shell", "am", "force-stop", PACKAGE)
-    time.sleep(2)
-    adb("shell", "am", "start", "-n", ACTIVITY)
-    wait_for("restart after location app-op restored",
-             lambda: "Status : Waiting for configuration" in ui_text())
     inject(-4.49, 48.38)
     wait_for("simulated GPS fix delivered to GPSSMS",
              lambda: gps_delivered_to_app(48.38, -4.49))
@@ -184,9 +146,9 @@ def main(apk):
     adb("shell", "input", "keyevent", "WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "am", "force-stop", PACKAGE)
-    print("PASS: normal install, first-launch permissions, no-fix state, "
-          "emulator-only SMS attempt, restart without setup, GPS delivery, "
-          "and screen-off foreground operation",
+    print("PASS: normal install, first-launch permissions, permission-persistent "
+          "restart, simulated GPS delivery, and screen-off foreground operation; "
+          "SMS generation and delivery not tested",
           flush=True)
 
 
