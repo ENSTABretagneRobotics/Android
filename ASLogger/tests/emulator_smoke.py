@@ -66,6 +66,25 @@ def inject(longitude, latitude, acceleration):
     print(adb("emu", "sensor", "set", "acceleration", acceleration).strip(), flush=True)
 
 
+def check_optional_sensor(name, values, column):
+    response = adb("emu", "sensor", "set", name, values, check=False)
+    print(name + " injection:", response.strip(), flush=True)
+    if "OK" not in response:
+        print(name + ": emulator did not accept injection", flush=True)
+        return
+    expected = [float(value) for value in values.split(":")]
+    try:
+        wait_for(name + " values", lambda: any(
+            all(abs(row[column + i] - expected[i]) < 0.2 for i in range(3))
+            for row in rows(read_file(LOG))), timeout=15)
+        print(name + ": simulated values recorded", flush=True)
+    except AssertionError:
+        print(name + ": simulated values not observed; delivery is inconclusive", flush=True)
+        sensors = adb("shell", "dumpsys", "sensorservice", check=False)
+        print("\n".join(line for line in sensors.splitlines()
+                        if name.lower() in line.lower())[:4000], flush=True)
+
+
 def main(apk):
     print(adb("shell", "getprop", "ro.build.version.release").strip(), flush=True)
     print(adb("install", apk).strip(), flush=True)
@@ -91,6 +110,11 @@ def main(apk):
     wait_for("first acceleration", lambda: any(
         abs(row[13] - 1) < 0.2 and abs(row[14] - 2) < 0.2
         for row in rows(read_file(LOG))))
+    check_optional_sensor("gyroscope", "0.7:0.8:0.9", 10)
+    check_optional_sensor("orientation", "30:20:10", 7)
+    sentence = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"
+    print("NMEA injection:", adb("emu", "geo", "nmea", sentence, check=False).strip(), flush=True)
+    time.sleep(3)
 
     adb("shell", "input", "keyevent", "HOME")
     inject(-4.48, 48.39, "3:4:7")
@@ -121,6 +145,7 @@ def main(apk):
     print("NMEA:", "received %d bytes" % len(nmea) if nmea else "not delivered by emulator", flush=True)
     if nmea:
         assert "$" in nmea, "NMEA file contains no sentence"
+        print("Injected sentence:", "observed" if sentence in nmea else "not observed", flush=True)
 
     adb("shell", "am", "force-stop", PACKAGE)
     time.sleep(2)
@@ -136,7 +161,11 @@ def main(apk):
     wait_for("recording after restart", lambda: any(
         abs(row[2] - 48.41) < 0.001 and abs(row[3] + 4.46) < 0.001
         for row in rows(read_file(LOG)[len(stopped):])))
-    assert read_file(LOG).startswith(stopped), "restart did not append"
+    restarted = read_file(LOG)
+    assert restarted.startswith(stopped), "restart did not append"
+    assert rows(restarted[len(stopped):])[0][0] >= rows(stopped)[-1][0], "timestamp regressed on restart"
+    if nmea:
+        assert read_file(NMEA).startswith(nmea), "NMEA file was not preserved on restart"
     adb("shell", "am", "force-stop", PACKAGE)
     print("PASS: install, permissions, offline, GPS, accelerometer, background, screen off, stop and append", flush=True)
 
