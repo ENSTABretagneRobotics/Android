@@ -32,6 +32,22 @@ def ui_text():
     return " ".join(node.get("text", "") for node in root.iter()) if root is not None else ""
 
 
+def device_state():
+    activity = adb("shell", "dumpsys", "activity", "activities", check=False)
+    activity = "\n".join(line for line in activity.splitlines()
+                         if PACKAGE in line or "mResumedActivity" in line
+                         or "topResumedActivity" in line)
+    location = adb("shell", "dumpsys", "location", check=False)
+    location = "\n".join(line for line in location.splitlines()
+                         if any(term in line.lower() for term in
+                                ("gps provider", "last location", "last known",
+                                 "location[", "provider enabled")))
+    return ("Location mode: " + adb("shell", "settings", "get", "secure",
+                                    "location_mode", check=False).strip()
+            + "\nApp PID: " + adb("shell", "pidof", PACKAGE, check=False).strip()
+            + "\nActivity:\n" + activity + "\nLocation:\n" + location)
+
+
 def tap_ui(*terms):
     root = ui_root()
     if root is None:
@@ -55,7 +71,8 @@ def wait_for(description, fn, timeout=60):
         if result:
             return result
         time.sleep(1)
-    raise AssertionError("Timed out waiting for " + description + "; UI: " + ui_text())
+    raise AssertionError("Timed out waiting for " + description + "; UI: " + ui_text()
+                         + "\nDevice state:\n" + device_state())
 
 
 def enter_text(resource_id, value):
@@ -90,6 +107,10 @@ def main(apk):
                             "while using the app"))
     wait_for("first-launch SMS permission",
              lambda: tap_ui("permission_allow_button", "allow"))
+    for permission in ("android.permission.ACCESS_FINE_LOCATION",
+                       "android.permission.SEND_SMS"):
+        result = adb("shell", "pm", "check-permission", PACKAGE, permission).strip()
+        assert result == "granted", permission + " was not granted: " + result
     wait_for("application startup",
              lambda: "Status : Waiting for configuration" in ui_text())
     initial_ui = ui_text().lower()
