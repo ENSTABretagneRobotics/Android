@@ -76,17 +76,22 @@ def wait_for(description, fn, timeout=60):
 
 
 def enter_text(resource_id, value):
-    root = ui_root()
-    for node in root.iter():
-        if resource_id in node.get("resource-id", ""):
-            bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-            if len(bounds) == 4:
-                adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
-                    str((bounds[1] + bounds[3]) // 2))
-                adb("shell", "input", "text", value.replace(" ", "%s"))
-                adb("shell", "input", "keyevent", "BACK")
-                return
-    raise AssertionError("Could not find input " + resource_id)
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        root = ui_root()
+        if root is not None:
+            for node in root.iter():
+                if resource_id in node.get("resource-id", ""):
+                    bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                    if len(bounds) == 4:
+                        adb("shell", "input", "tap",
+                            str((bounds[0] + bounds[2]) // 2),
+                            str((bounds[1] + bounds[3]) // 2))
+                        adb("shell", "input", "text", value.replace(" ", "%s"))
+                        adb("shell", "input", "keyevent", "BACK")
+                        return
+        time.sleep(1)
+    raise AssertionError("Could not find input " + resource_id + "; UI: " + ui_text())
 
 
 def inject(longitude, latitude):
