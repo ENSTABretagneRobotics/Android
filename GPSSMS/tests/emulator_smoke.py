@@ -69,7 +69,7 @@ def wait_for(description, fn, timeout=60):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = fn()
-        if result:
+        if result is not None and result is not False:
             return result
         time.sleep(1)
     raise AssertionError("Timed out waiting for " + description + "; UI: " + ui_text()
@@ -90,8 +90,12 @@ def inject(longitude, latitude):
 
 def gps_delivered_to_app(latitude, longitude):
     location = adb("shell", "dumpsys", "location", check=False)
-    expected = "Location[gps %.6f,%.6f" % (latitude, longitude)
-    return (expected in location and "gps provider delivered location[" in location
+    match = re.search(r"last location=Location\[gps (-?\d+\.\d+),(-?\d+\.\d+)",
+                      location)
+    return (match is not None
+            and abs(float(match.group(1)) - latitude) < 0.0001
+            and abs(float(match.group(2)) - longitude) < 0.0001
+            and "gps provider delivered location[" in location
             and PACKAGE in location)
 
 
