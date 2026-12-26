@@ -75,23 +75,28 @@ def wait_for(description, fn, timeout=60):
                          + "\nDevice state:\n" + device_state())
 
 
-def enter_text(resource_id, value):
-    deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        root = ui_root()
-        if root is not None:
-            for node in root.iter():
-                if resource_id in node.get("resource-id", ""):
-                    bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-                    if len(bounds) == 4:
-                        adb("shell", "input", "tap",
-                            str((bounds[0] + bounds[2]) // 2),
-                            str((bounds[1] + bounds[3]) // 2))
-                        adb("shell", "input", "text", value.replace(" ", "%s"))
-                        adb("shell", "input", "keyevent", "BACK")
-                        return
-        time.sleep(1)
-    raise AssertionError("Could not find input " + resource_id + "; UI: " + ui_text())
+def enter_configuration():
+    root = ui_root()
+    if root is None:
+        raise AssertionError("Could not read the GPSSMS screen")
+    for node in root.iter():
+        if "phoneEditText" in node.get("resource-id", ""):
+            bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+            break
+    else:
+        raise AssertionError("Could not find the phone number input")
+    if len(bounds) != 4:
+        raise AssertionError("Invalid phone number input bounds")
+    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+        str((bounds[1] + bounds[3]) // 2))
+    for value in ("5554", "GPSSMS emulator test", "3600"):
+        adb("shell", "input", "text", value.replace(" ", "%s"))
+        adb("shell", "input", "keyevent", "TAB")
+    adb("shell", "input", "keyevent", "ENTER")
+
+
+def activity_text():
+    return adb("shell", "dumpsys", "activity", "top", check=False)
 
 
 def inject(longitude, latitude):
@@ -134,15 +139,13 @@ def main(apk):
              lambda: "Status : Waiting for configuration" in ui_text())
     assert "permission_allow" not in ui_text().lower(), "permission prompt repeated"
 
-    adb("shell", "cmd", "location", "set-location-enabled", "false")
-    enter_text("phoneEditText", "5554")
-    enter_text("smsEditText", "GPSSMS emulator test")
-    enter_text("periodEditText", "3600")
-    assert tap_ui("updateButton"), "could not tap Update"
-    wait_for("SMS configuration", lambda: "Status : Configured" in ui_text()
-             or "Status : Sent on" in ui_text() or "Status : Error" in ui_text())
+    enter_configuration()
+    wait_for("SMS configuration",
+             lambda: any(status in activity_text() for status in
+                         ("Status : Configured", "Status : Sent on",
+                          "Status : Error")))
     time.sleep(3)
-    status = ui_text()
+    status = activity_text()
     assert ("Status : Sent on" in status or "Status : Error" in status), \
         "SMS attempt did not update the status"
     print("SMS API attempted only to emulator-local number 5554; "
@@ -150,7 +153,6 @@ def main(apk):
              else "emulator API reported an error")
           + "; network delivery and received content are not tested", flush=True)
 
-    adb("shell", "cmd", "location", "set-location-enabled", "true")
     inject(-4.49, 48.38)
     wait_for("simulated GPS fix delivered to GPSSMS",
              lambda: gps_delivered_to_app(48.38, -4.49))
