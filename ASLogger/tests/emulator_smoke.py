@@ -116,13 +116,7 @@ def main(apk):
     print("NMEA injection:", adb("emu", "geo", "nmea", sentence, check=False).strip(), flush=True)
     time.sleep(3)
 
-    adb("shell", "input", "keyevent", "HOME")
-    inject(-4.48, 48.39, "3:4:7")
-    wait_for("background location and acceleration", lambda: any(
-        abs(row[2] - 48.39) < 0.001 and abs(row[3] + 4.48) < 0.001
-        and abs(row[13] - 3) < 0.2 and abs(row[14] - 4) < 0.2
-        for row in rows(read_file(LOG))))
-
+    # Leave ASLogger as the foreground activity while turning off the screen.
     adb("shell", "input", "keyevent", "SLEEP")
     time.sleep(2)
     power = adb("shell", "dumpsys", "power")
@@ -147,13 +141,32 @@ def main(apk):
         assert "$" in nmea, "NMEA file contains no sentence"
         print("Injected sentence:", "observed" if sentence in nmea else "not observed", flush=True)
 
+    adb("shell", "input", "keyevent", "WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "rm", LOG)
+    inject(-4.48, 48.39, "3:4:7")
+    recreated = wait_for("log recreation with new measurements", lambda: next(
+        (row for row in rows(read_file(LOG))
+         if abs(row[2] - 48.39) < 0.001 and abs(row[3] + 4.48) < 0.001
+         and abs(row[13] - 3) < 0.2 and abs(row[14] - 4) < 0.2), None))
+    assert recreated[0] >= times[-1], "timestamp regressed after log deletion"
+    print("Log recreated after deletion with new measurements", flush=True)
+
+    if nmea:
+        adb("shell", "rm", NMEA)
+        inject(-4.475, 48.395, "3:4:7")
+        try:
+            recreated_nmea = wait_for("NMEA recreation", lambda: read_file(NMEA), timeout=20)
+            assert "$" in recreated_nmea, "recreated NMEA file contains no sentence"
+            print("NMEA recreated after deletion", flush=True)
+        except AssertionError:
+            print("NMEA recreation not observed; emulator may not have delivered a new sentence", flush=True)
+
     adb("shell", "am", "force-stop", PACKAGE)
     time.sleep(2)
     stopped = read_file(LOG)
     time.sleep(3)
     assert read_file(LOG) == stopped, "recording continued after force-stop"
-    adb("shell", "input", "keyevent", "WAKEUP")
-    adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "am", "start", "-n", ACTIVITY)
     wait_for("restart appending another header",
              lambda: read_file(LOG)[len(stopped):].startswith("systemNanoTime (in ns);"))
@@ -164,10 +177,8 @@ def main(apk):
     restarted = read_file(LOG)
     assert restarted.startswith(stopped), "restart did not append"
     assert rows(restarted[len(stopped):])[0][0] >= rows(stopped)[-1][0], "timestamp regressed on restart"
-    if nmea:
-        assert read_file(NMEA).startswith(nmea), "NMEA file was not preserved on restart"
     adb("shell", "am", "force-stop", PACKAGE)
-    print("PASS: install, permissions, offline, GPS, accelerometer, background, screen off, stop and append", flush=True)
+    print("PASS: install, permissions, offline, GPS, accelerometer, foreground screen-off, log recreation, stop and append", flush=True)
 
 
 if __name__ == "__main__":

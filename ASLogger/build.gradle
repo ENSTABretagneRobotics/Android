@@ -7,6 +7,11 @@ android {
     compileSdk 35
     buildToolsVersion '35.0.0'
 
+    // This standalone APK is not distributed through Google Play.
+    lint {
+        disable 'ExpiredTargetSdkVersion'
+    }
+
     defaultConfig {
         applicationId 'com.example.aslogger'
         minSdk 24

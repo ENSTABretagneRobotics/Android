@@ -20,22 +20,22 @@ granted, later launches need no setup unless permissions have been revoked.
 
 Recording starts automatically. `Download/log.txt` and `Download/nmea.txt`
 are append-only and can be retrieved with the phone's file manager or normal
-USB file transfer. The log header is appended when a recording service starts.
+USB file transfer. The log header is appended when recording starts.
 NMEA is created only when the device delivers an NMEA sentence. A location
 fix and individual sensors depend on the device and environment; unavailable
 sensors are reported in Android's log. Each measurement event writes a row
 containing the latest values of the other measurements, so repeated or initial
 zero values are expected. The original columns, units, timestamps and NMEA
-format are unchanged.
+format are unchanged. If a file is deleted while the app runs, the next
+corresponding measurement or NMEA message recreates it.
 
-A foreground service and partial wake lock keep recording when the activity
-is not visible. The system shows an ongoing recording notification. Force-stop
-ASLogger in Android's app settings, or stop it through the system's active
-apps interface, to end recording; the service is not automatically restarted
-after a stop. Device battery management, GPS availability, free storage and
-manufacturer restrictions can still interrupt long sessions. Check the files
-before relying on an unattended recording. Write failures are reported in the
-recording notification, a toast and Android's log.
+Leave ASLogger in the foreground when recording, including when switching off
+the screen. Its original screen and partial wake locks are retained. Recording
+while another application is in the foreground is not guaranteed. Force-stop
+ASLogger in Android's app settings to end recording. Device battery management,
+GPS availability, free storage and manufacturer restrictions can still
+interrupt long sessions. Check the files before relying on an unattended
+recording. Write failures are reported in a toast and Android's log.
 
 ## Signing and updates
 
@@ -63,35 +63,21 @@ The APK is `build/outputs/apk/release/ASLogger-release.apk`. Gradle 8.9 and
 Android Gradle Plugin 8.7.3 are pinned; the release build uses the local
 automatically generated Android debug signing key but is not debuggable.
 `minSdk` is 24, `targetSdk` is 30 and `compileSdk` is 35. The target retains
-the least disruptive modern storage and foreground-service behavior; this is
-not a Google Play publishing configuration.
+the least disruptive modern storage behavior; this is not a Google Play
+publishing configuration. Only lint's Google Play target-SDK requirement is
+disabled for this standalone application.
 
 The `ASLogger APK` GitHub Actions workflow builds and uploads the APK before
 running its separate Android 17 emulator job. Artifacts are available from the
 workflow run while GitHub retains them. Repository Actions policies may
 require an authorized maintainer to approve a run.
 
-The checked-in APK was compiled separately against Android 35 using the
-Android 37 prebuilt `aapt2`/D8 tools (37.0.0-2) and a generated development
-key, with JDK 17.0.21.1 and apksigner 0.9. The platform jar came from the
-[Sable Android platforms mirror](https://github.com/Sable/android-platforms)
-and the build tools from the [sdk-build-tools mirror](https://github.com/ag-sdc-ci/prebuilts_host_sdk-build-tools)
-at commit `399b0d3d0019f04d8b70b81b9a2298fec1b2c456`, rather than a local
-official SDK installation. The APK SHA-256 is
-`e7ff89d951b698ae23d7a9e538ddbc76a1c60f804db763ac181bf84d15641a6f`.
-The GitHub Actions build is the Gradle path and uses its own key.
-
 ## Compatibility and validation
 
-The source compiles against Android 35, and the checked-in APK's signature,
-SDK levels and non-debuggable manifest have been inspected. The Gradle build
-and installation have not yet been verified. The workflow includes an Android
-17 emulator smoke test for installation, permissions, offline GPS and
-accelerometer input, background and screen-off recording, force-stop and
-append on restart; NMEA, gyroscope and orientation are checked when the
-emulator delivers them. The current runs require repository approval before
-they can execute; approve the workflow run in GitHub Actions and check its
-results. Earlier hosted runs failed during SDK setup and the workflow has
-since been corrected. Physical-device operation, multi-hour recording, Android
-7–17 and the historical Android 4.1.2 devices have not been verified.
-Android 4.1.2 is below this build's minimum SDK.
+The workflow includes an Android 17 emulator smoke test for installation,
+permissions, offline GPS and accelerometer input, foreground screen-off
+recording, deletion and recreation, force-stop and append on restart; NMEA,
+gyroscope and orientation are checked when the emulator delivers them. See
+the workflow run for actual results. Multi-hour recording and the historical
+Android 4.1.2 devices have not been verified with this build. Android 4.1.2
+is below this build's minimum SDK.
