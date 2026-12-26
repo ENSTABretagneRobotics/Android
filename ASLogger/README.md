@@ -2,11 +2,12 @@
 
 ## Build and installation
 
-The Gradle project uses JDK 17, Gradle 8.9, Android Gradle Plugin 8.5.2,
-Android SDK platform 34 and build tools 34.0.0. From this directory run
-`gradle --no-daemon assembleDebug`. The APK is
-`build/outputs/apk/debug/ASLogger-debug.apk` (the exact filename can depend
-on the Gradle project name). The GitHub Actions workflow uploads the APK as
+The project uses JDK 17, Android SDK platform 34 and build tools 34.0.0.
+Set `ANDROID_HOME` and run `bash build-apk.sh` from this directory. The APK is
+`build/outputs/apk/debug/ASLogger-debug.apk`. The checked-in build produced
+`bin/ASLogger-debug.apk`, SHA-256
+`8f9f4db9e2e0e67ae8b03efcfdd85788c1be965a5aac2e78e4961a6d3c375a35`.
+The GitHub Actions workflow uploads the APK as
 `ASLogger-debug-apk` immediately after building it. A maintainer may need to
 approve a workflow run on the pull request before it starts.
 
@@ -59,9 +60,9 @@ and the existing Activity architecture while avoiding the install block
 for older target SDKs on current Android. It is not a Google Play target.
 The historical 4.1.2 devices are below the configured minimum.
 
-The Activity compiled against independently obtained Android 35 API stubs
-with generated stand-in resource symbols; this is not an APK build or a
-functional test. No APK build, installation, emulator or physical-device
+The standalone APK built successfully with Android SDK 34/build-tools 34.0.0,
+JDK 17 and APK signing scheme v1-v3. It is signed with an automatically
+generated debug keystore. No installation, emulator or physical-device
 acquisition test has yet completed in this environment. Permission handling,
 file contents, GPS/NMEA, sensors, append behavior, background behavior,
 and multi-hour recording remain unverified. The local Gradle build cannot
