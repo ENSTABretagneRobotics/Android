@@ -118,6 +118,7 @@ def main(apk):
     print(adb("install", apk).strip(), flush=True)
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
+    adb("shell", "appops", "set", PACKAGE, "android:fine_location", "ignore")
     adb("shell", "am", "start", "-n", ACTIVITY)
 
     wait_for("first-launch location permission",
@@ -142,7 +143,6 @@ def main(apk):
              lambda: "Status : Waiting for configuration" in ui_text())
     assert "permission_allow" not in ui_text().lower(), "permission prompt repeated"
 
-    adb("shell", "appops", "set", PACKAGE, "android:fine_location", "ignore")
     enter_configuration(initial_root)
     wait_for("SMS configuration", lambda: "Status : Configured" in ui_text()
              or "Status : Sent on" in ui_text() or "Status : Error" in ui_text())
