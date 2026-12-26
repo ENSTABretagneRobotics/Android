@@ -109,7 +109,7 @@ def main(apk):
              lambda: tap_ui("permission_allow_button", "allow"))
     for permission in ("android.permission.ACCESS_FINE_LOCATION",
                        "android.permission.SEND_SMS"):
-        result = adb("shell", "pm", "check-permission", PACKAGE, permission).strip()
+        result = adb("shell", "pm", "check-permission", permission, PACKAGE).strip()
         assert result == "granted", permission + " was not granted: " + result
     wait_for("application startup",
              lambda: "Status : Waiting for configuration" in ui_text())
