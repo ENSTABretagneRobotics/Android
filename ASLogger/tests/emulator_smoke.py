@@ -25,6 +25,9 @@ def wait_for(description, fn, timeout=60):
         if result:
             return result
         time.sleep(1)
+    if "settings" in description or "prompt" in description or "explanation" in description:
+        adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
+        print("Current UI:", adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False), flush=True)
     raise AssertionError("Timed out waiting for " + description)
 
 
@@ -95,7 +98,8 @@ def main(apk):
              lambda: tap_ui("permission_allow_foreground_only_button",
                             "permission_allow_button", "while using the app"))
     wait_for("all-files explanation", lambda: tap_ui("Continue"))
-    wait_for("all-files settings", lambda: tap_ui("switch_widget"))
+    wait_for("all-files settings", lambda: tap_ui("switch_widget",
+                                                  "Allow access to manage all files"))
     wait_for("all-files access", lambda: "allow" in adb(
         "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower())
     adb("shell", "input", "keyevent", "BACK")
