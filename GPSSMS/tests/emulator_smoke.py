@@ -27,8 +27,9 @@ def ui_root():
     return ET.fromstring(xml[xml.find("<?xml"):])
 
 
-def ui_text():
-    root = ui_root()
+def ui_text(root=None):
+    if root is None:
+        root = ui_root()
     return " ".join(node.get("text", "") for node in root.iter()) if root is not None else ""
 
 
@@ -73,6 +74,13 @@ def wait_for(description, fn, timeout=60):
         time.sleep(1)
     raise AssertionError("Timed out waiting for " + description + "; UI: " + ui_text()
                          + "\nDevice state:\n" + device_state())
+
+
+def startup_screen():
+    root = ui_root()
+    if root is not None and "Status : Waiting for configuration" in ui_text(root):
+        return root
+    return None
 
 
 def bounds_for(root, resource_id):
@@ -126,13 +134,10 @@ def main(apk):
                             "while using the app"))
     wait_for("first-launch SMS permission",
              lambda: tap_ui("permission_allow_button", "allow"))
-    wait_for("application startup",
-             lambda: "Status : Waiting for configuration" in ui_text())
-    initial_ui = ui_text().lower()
+    initial_root = wait_for("application startup", startup_screen)
+    initial_ui = ui_text(initial_root).lower()
     assert "latitude" in initial_ui and "longitude" in initial_ui, \
         "coordinate fields changed before the first injected GPS fix"
-    initial_root = ui_root()
-    assert initial_root is not None, "could not read initial GPSSMS layout"
     print("First-launch location and SMS permissions granted; coordinate labels remain unchanged before a fix",
           flush=True)
 
