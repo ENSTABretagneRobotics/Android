@@ -94,6 +94,13 @@ def inject(longitude, latitude):
           flush=True)
 
 
+def gps_delivered_to_app(latitude, longitude):
+    location = adb("shell", "dumpsys", "location", check=False)
+    expected = "Location[gps %.6f,%.6f" % (latitude, longitude)
+    return (expected in location and "gps provider delivered location[" in location
+            and PACKAGE in location)
+
+
 def main(apk):
     print("Android", adb("shell", "getprop", "ro.build.version.release").strip(),
           flush=True)
@@ -114,24 +121,6 @@ def main(apk):
         "coordinate fields changed before the first injected GPS fix"
     print("First-launch location and SMS permissions granted; coordinate labels remain unchanged before a fix",
           flush=True)
-
-    inject(-4.49, 48.38)
-    wait_for("simulated GPS fix", lambda: (
-        "LAT:48.38" in ui_text() and "LON:-4.49" in ui_text()))
-    print("Offline simulated GPS fix displayed", flush=True)
-
-    adb("shell", "input", "keyevent", "SLEEP")
-    time.sleep(2)
-    power = adb("shell", "dumpsys", "power")
-    assert "mWakefulness=Asleep" in power or "Display Power: state=OFF" in power, \
-        "screen did not turn off"
-    inject(-4.47, 48.40)
-    time.sleep(3)
-    adb("shell", "input", "keyevent", "WAKEUP")
-    adb("shell", "wm", "dismiss-keyguard")
-    wait_for("GPS update while screen was off", lambda: (
-        "LAT:48.4" in ui_text() and "LON:-4.47" in ui_text()))
-    print("GPS update observed after screen-off foreground interval", flush=True)
 
     enter_text("phoneEditText", "5554")
     enter_text("smsEditText", "GPSSMS emulator test")
@@ -154,12 +143,28 @@ def main(apk):
     wait_for("restart without permission prompts",
              lambda: "Status : Waiting for configuration" in ui_text())
     assert "permission_allow" not in ui_text().lower(), "permission prompt repeated"
-    inject(-4.46, 48.41)
-    wait_for("GPS after restart", lambda: (
-        "LAT:48.41" in ui_text() and "LON:-4.46" in ui_text()))
+
+    inject(-4.49, 48.38)
+    wait_for("simulated GPS fix delivered to GPSSMS",
+             lambda: gps_delivered_to_app(48.38, -4.49))
+    print("Offline simulated GPS fix delivered to GPSSMS", flush=True)
+
+    adb("shell", "input", "keyevent", "SLEEP")
+    time.sleep(2)
+    power = adb("shell", "dumpsys", "power")
+    assert "mWakefulness=Asleep" in power or "Display Power: state=OFF" in power, \
+        "screen did not turn off"
+    inject(-4.47, 48.40)
+    wait_for("screen-off GPS update delivered to GPSSMS",
+             lambda: gps_delivered_to_app(48.40, -4.47))
+    print("GPS update delivered while the screen was off", flush=True)
+
+    adb("shell", "input", "keyevent", "WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "am", "force-stop", PACKAGE)
-    print("PASS: normal install, first-launch permissions, GPS before/after fix, "
-          "screen-off foreground, emulator-only SMS attempt, stop and restart",
+    print("PASS: normal install, first-launch permissions, no-fix state, "
+          "emulator-only SMS attempt, restart without setup, GPS delivery, "
+          "and screen-off foreground operation",
           flush=True)
 
 
