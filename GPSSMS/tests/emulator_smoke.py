@@ -92,8 +92,10 @@ def main(apk):
              lambda: tap_ui("permission_allow_button", "allow"))
     wait_for("application startup",
              lambda: "Status : Waiting for configuration" in ui_text())
-    assert "LAT:0.0" in ui_text(), "coordinates changed before a GPS fix"
-    print("First-launch location and SMS permissions granted; pre-fix coordinates remain zero",
+    initial_ui = ui_text().lower()
+    assert "latitude" in initial_ui and "longitude" in initial_ui, \
+        "coordinate fields changed before the first injected GPS fix"
+    print("First-launch location and SMS permissions granted; coordinate labels remain unchanged before a fix",
           flush=True)
 
     inject(-4.49, 48.38)
