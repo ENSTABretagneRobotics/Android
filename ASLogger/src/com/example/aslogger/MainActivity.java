@@ -33,8 +33,8 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
 
 	private static final int REQUEST_PERMISSIONS = 1;
+	private static final int REQUEST_STORAGE_SETTINGS = 2;
 	private boolean recording;
-	private boolean awaitingStorageSettings;
 	private boolean storageErrorReported;
 
 	private PowerManager powerManager;
@@ -145,10 +145,9 @@ public class MainActivity extends Activity {
 			new AlertDialog.Builder(this)
 					.setMessage("ASLogger needs all files access to append to Downloads/log.txt and Downloads/nmea.txt.")
 					.setPositiveButton("Settings", (dialog, which) -> {
-						awaitingStorageSettings = true;
 						Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
 								Uri.parse("package:" + getPackageName()));
-						startActivity(intent);
+						startActivityForResult(intent, REQUEST_STORAGE_SETTINGS);
 					})
 					.setNegativeButton("Cancel", (dialog, which) ->
 							Toast.makeText(this, "Storage access is required to record.", Toast.LENGTH_LONG).show())
@@ -172,12 +171,11 @@ public class MainActivity extends Activity {
 	}
 
 	@Override
-	protected void onResume() {
-		super.onResume();
-		if (awaitingStorageSettings) {
-			awaitingStorageSettings = false;
+	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		super.onActivityResult(requestCode, resultCode, data);
+		if (requestCode == REQUEST_STORAGE_SETTINGS) {
 			if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
-				startRecording();
+				requestRecordingPermissions();
 			} else {
 				Toast.makeText(this, "Storage access is required to record.", Toast.LENGTH_LONG).show();
 			}
