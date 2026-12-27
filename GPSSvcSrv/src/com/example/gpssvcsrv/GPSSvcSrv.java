@@ -22,9 +22,9 @@ import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -33,8 +33,20 @@ import android.util.Log;
 public class GPSSvcSrv extends Service {
 	private final static String TAG = "GPSSvcSrv";
 	
-	protected boolean bStop = true;
-	protected boolean bNetworkTaskRunning = false;
+	protected volatile boolean bStop = true;
+	// Service callbacks run on the main thread; retain the worker across service instances.
+	private static Thread networkThread;
+	private final Handler handler = new Handler();
+	private final Object socketLock = new Object();
+	private boolean destroyed;
+	private int lastStartId;
+	private final Runnable retryStart = new Runnable() {
+		@Override public void run() {
+			if (!destroyed) {
+				onStartCommand(new Intent(GPSSvcSrv.this, GPSSvcSrv.class).setAction("START"), 0, lastStartId);
+			}
+		}
+	};
 
 	private NotificationManager nm;
 
@@ -75,6 +87,9 @@ public class GPSSvcSrv extends Service {
 
 	@Override
 	public void onDestroy() {
+		destroyed = true;
+		handler.removeCallbacks(retryStart);
+		stopServer();
 		super.onDestroy();
 		
 		Log.d(TAG, "onDestroy()");
@@ -86,8 +101,15 @@ public class GPSSvcSrv extends Service {
 		if (intent == null) return START_NOT_STICKY;
 		String action = intent.getAction();
 		if (action == null) return START_NOT_STICKY;
+		lastStartId = startId;
 		Log.d(TAG, action);
 		if ((bStop)&&(action.equals("START"))) {
+			handler.removeCallbacks(retryStart);
+			if (networkThread != null && networkThread.isAlive()) {
+				handler.postDelayed(retryStart, 25);
+				return START_NOT_STICKY;
+			}
+			networkThread = null;
 			if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
 				Log.e(TAG, "Precise location permission is required");
 				stopSelfResult(startId);
@@ -185,36 +207,33 @@ public class GPSSvcSrv extends Service {
 			// location updates from GPS.
 			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, locationListener);
 
-			bStop = false;
+			synchronized (socketLock) {
+				bStop = false;
+			}
 			
-			new NetworkTask().execute("");
+			networkThread = new Thread(new Runnable() {
+				@Override public void run() {
+					timeout = 5;
+					srvport = 4001;
+					try {
+						LaunchSingleCliTCPSrv(srvport, null);
+					} finally {
+						Log.d(TAG, "Network thread exited");
+					}
+				}
+			}, "GPSSvcSrv network");
+			networkThread.start();
 			
 			Log.d(TAG, "GPSSvcSrv service started");
-		} else if ((!bStop)&&(action.equals("STOP"))) {
+		} else if (action.equals("STOP")) {
+			handler.removeCallbacks(retryStart);
 			// User clicked the notification. Need to stop the service.
 			Log.d(TAG, "Stopping GPSSvcSrv service");
 
-			// Should stop the NetworkTask.
-			bStop = true;
-			while (bNetworkTaskRunning)	{
-				try {
-					Thread.sleep(50);
-				} catch (InterruptedException e) {
-				}		
-			}
-			
-			locationManager.removeUpdates(locationListener);
-			locationManager.removeNmeaListener(onNmeaMessageListener);
-			//locationManager.removeNmeaListener(nmeaListener);
-			
-			pwl.release();
-			sdwl.release();
-			
-			nm.cancel(1);
-			stopForeground(true);
+			stopServer();
 
 			Log.d(TAG, "GPSSvcSrv service stopped");
-			stopSelf();
+			stopSelfResult(startId);
 		}
 		return START_NOT_STICKY;
 	}
@@ -231,21 +250,31 @@ public class GPSSvcSrv extends Service {
 		startActivity(settingsIntent);
 	}
 
-	class NetworkTask extends AsyncTask<String, Void, Integer> {
-
-		protected void onPreExecute(Integer param) {
-			bNetworkTaskRunning = true;
+	private void stopServer() {
+		ServerSocketChannel server;
+		SocketChannel client;
+		synchronized (socketLock) {
+			if (bStop) return;
+			bStop = true;
+			server = ssc;
+			client = sc;
 		}
-
-		protected Integer doInBackground(String... urls) {
-			timeout = 5;
-			srvport = 4001;					
-			return LaunchSingleCliTCPSrv(srvport, null);
+		if (networkThread != null) networkThread.interrupt();
+		if (client != null && client.isOpen()) {
+			try { client.shutdownInput(); }
+			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client input", e); }
+			try { client.shutdownOutput(); }
+			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client output", e); }
 		}
-
-		protected void onPostExecute(Integer param) {	
-			bNetworkTaskRunning = false;
-		}
+		try { if (client != null) client.close(); }
+		catch (java.io.IOException e) { Log.e(TAG, "Error closing client socket", e); }
+		try { if (server != null) server.close(); }
+		catch (java.io.IOException e) { Log.e(TAG, "Error closing server socket", e); }
+		locationManager.removeUpdates(locationListener);
+		locationManager.removeNmeaListener(onNmeaMessageListener);
+		if (pwl != null && pwl.isHeld()) pwl.release();
+		if (sdwl != null && sdwl.isHeld()) sdwl.release();
+		stopForeground(true);
 	}
 
 	public static final int EXIT_SUCCESS = 0;
@@ -263,7 +292,16 @@ public class GPSSvcSrv extends Service {
 	public int inittcpsrv(String address, int port, int maxnbcli, int timeout) {
 
 		try {
-			ssc = ServerSocketChannel.open();						
+			ServerSocketChannel server = ServerSocketChannel.open();
+			boolean published;
+			synchronized (socketLock) {
+				published = !bStop;
+				if (published) ssc = server;
+			}
+			if (!published) {
+				server.close();
+				return EXIT_FAILURE;
+			}
 			ServerSocket ss = ssc.socket();
 			ss.setSoTimeout(timeout); // Would be only for accept...?
 			InetSocketAddress isa = new InetSocketAddress(address, port);
@@ -316,6 +354,7 @@ public class GPSSvcSrv extends Service {
 			ssc.configureBlocking(false);
 			ssc.register(selector, SelectionKey.OP_ACCEPT);
 
+			Log.d(TAG, "Waiting for TCP client");
 			if (timeout != 0) {
 				num = selector.select(timeout);
 			}
@@ -332,7 +371,16 @@ public class GPSSvcSrv extends Service {
 
 			ServerSocket ss = ssc.socket();
 			Socket s = ss.accept();
-			sc = s.getChannel();
+			SocketChannel client = s.getChannel();
+			boolean published;
+			synchronized (socketLock) {
+				published = !bStop;
+				if (published) sc = client;
+			}
+			if (!published) {
+				s.close();
+				return EXIT_FAILURE;
+			}
 
 			System.out.println("Accepted connection from "+s);
 		} catch (Exception e) {
