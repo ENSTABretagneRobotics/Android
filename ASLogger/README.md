@@ -8,17 +8,20 @@ accelerometer measurements without an Internet connection.
 Download [`bin/ASLogger.apk`](bin/ASLogger.apk) from this branch to the phone
 and open it with a file manager. Android may ask you to allow that file
 manager or browser to install this APK; no account, store, root access or USB
-debugging is needed. The APK is non-debuggable and supports Android 7.0
-(API 24) and later; actual device compatibility is not guaranteed.
+debugging is needed. The APK is non-debuggable and declares Android 4.1
+(API 16) as its minimum, with target SDK 30. The oldest API is a compatibility
+target, not a claim of device testing.
 
 Open ASLogger, grant precise location access, and enable GPS if prompted. On
 Android 11 and later, follow the prompt to allow **all files access**. This
 broad permission is needed to append to the existing public Downloads files
 using their original paths, including files created by another installation.
-On Android 7–10, grant the storage permission instead. Once permissions are
+On Android 4.1–5.1, location and storage permissions are granted at
+installation. On Android 6–10, grant the location and storage permissions
+when prompted. Once permissions are
 granted, later launches need no setup unless permissions have been revoked.
 
-Recording starts automatically. `Download/log.txt` and `Download/nmea.txt`
+Recording starts automatically. `Downloads/log.txt` and `Downloads/nmea.txt`
 are append-only and can be retrieved with the phone's file manager or normal
 USB file transfer. The log header is appended when recording starts.
 NMEA is created only when the device delivers an NMEA sentence. A location
@@ -62,7 +65,7 @@ cd ASLogger
 The APK is `build/outputs/apk/release/ASLogger-release.apk`. Gradle 8.9 and
 Android Gradle Plugin 8.7.3 are pinned; the release build uses the local
 automatically generated Android debug signing key but is not debuggable.
-`minSdk` is 24, `targetSdk` is 30 and `compileSdk` is 35. The target retains
+`minSdk` is 16, `targetSdk` is 30 and `compileSdk` is 35. The target retains
 the least disruptive modern storage behavior; this is not a Google Play
 publishing configuration. Only lint's Google Play target-SDK requirement is
 disabled for this standalone application.
@@ -85,5 +88,9 @@ recorded offline simulated GPS, NMEA, orientation, gyroscope and accelerometer
 values, continued recording with the screen off and ASLogger in the foreground,
 recreated both files after deletion, stopped after force-stop, and appended
 after restart. This was a short smoke test, not a multi-hour endurance test.
-This build has not been tested on physical devices, other Android versions, or
-the historical Android 4.1.2 devices. Android 4.1.2 is below the minimum SDK.
+The Android 15 emulator workflow checks the current release. API 16 compatibility
+is supported by the legacy NMEA listener, install-time permissions and
+pre-scoped-storage file path, but has not been tested on an API 16 emulator or
+physical Android 4.1.2 device. Physical devices and other Android versions have
+not been tested. NMEA uses `GpsStatus.NmeaListener` below API 24 and
+`OnNmeaMessageListener` from API 24 onward, with the same recording callback.

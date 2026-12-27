@@ -11,5 +11,5 @@ _ GPSSMS : Send repeatedly SMS with GPS info. Using SMS Backup & Restore (see ht
 Some similar applications are also partially available for the HTC HD2 (Windows Mobile 6.5), see http://www.ensta-bretagne.fr/lebars/WindowsMobile65.zip .
 
 Installation :
-_ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose an Android version close to the one you have, and launch the .apk file (in the bin folder of each project of this webpage). 
+_ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose a branch and launch the .apk file (in the bin folder of each project). The current dev APKs for ASLogger, GPSSMS, GPSSvcSrv and AHRSSvcSrv declare Android 4.1 (API 16) as their minimum; this compatibility target does not imply testing on every Android version. Historical releases and branches remain available.
 _ If you do not have Internet on the smartphone, connect it on a USB port of your computer, copy the .apk downloaded from your computer on the smartphone (e.g. in the Downloads folder of your smartphone), and from the smartphone launch the .apk file.

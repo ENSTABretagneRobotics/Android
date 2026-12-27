@@ -41,14 +41,19 @@ cd GPSSvcSrv
 ```
 
 The output is `build/outputs/apk/release/GPSSvcSrv-release.apk`. Gradle 8.9,
-Android Gradle Plugin 8.7.3, compile SDK 35, min SDK 24 and target SDK 30
+Android Gradle Plugin 8.7.3, compile SDK 35, min SDK 16 and target SDK 30
 match the reference migrations. The non-debuggable APK is automatically
 signed with the build machine's Android debug key. Different machines or
 Actions runners normally use different keys: uninstall a differently
 signed version before installing, backing up any important data first.
 
 The workflow uploads each APK before running the separate emulator job.
-Android 4.1.2 is below the minimum SDK. Physical GPS, actual Wi-Fi and
+The Android 15 emulator verifies GPS service startup, NMEA delivery, TCP
+formatting and stop/restart behavior. The service retains a legacy NMEA
+listener and API 16-compatible notification and permission handling, but API 16
+installation and operation have not been verified. NMEA uses
+`GpsStatus.NmeaListener` below API 24 and `OnNmeaMessageListener` from API 24
+onward. Physical GPS, actual Wi-Fi and
 multi-hour operation require device testing; emulator port forwarding is
 not a Wi-Fi connectivity test. Android 17 local network access is
 [implicitly granted](https://developer.android.com/privacy-and-security/local-network-permission)

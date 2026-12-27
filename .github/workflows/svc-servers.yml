@@ -35,15 +35,20 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Build signed release APK
         working-directory: ${{ matrix.app }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon lintRelease assembleRelease
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-release-apk
           path: ${{ matrix.app }}/build/outputs/apk/release/${{ matrix.app }}-release.apk
           if-no-files-found: error
-      - name: Verify APK signature
-        run: $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs ${{ matrix.app }}/build/outputs/apk/release/${{ matrix.app }}-release.apk
+      - name: Verify APK manifest, signature and checksum
+        run: |
+          APK=${{ matrix.app }}/build/outputs/apk/release/${{ matrix.app }}-release.apk
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "sdkVersion:'16'"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "targetSdkVersion:'30'"
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --min-sdk-version 16 --print-certs "$APK"
+          sha256sum "$APK"
 
   emulator:
     needs: apk

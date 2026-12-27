@@ -2,6 +2,7 @@ name: ASLogger APK
 
 on:
   push:
+    branches: [dev]
     paths:
       - 'ASLogger/**'
       - '.github/workflows/aslogger.yml'
@@ -28,7 +29,14 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Build signed release APK
         working-directory: ASLogger
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon lintRelease assembleRelease
+      - name: Verify APK manifest, signature and checksum
+        run: |
+          APK=ASLogger/build/outputs/apk/release/ASLogger-release.apk
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "sdkVersion:'16'"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "targetSdkVersion:'30'"
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --min-sdk-version 16 --print-certs "$APK"
+          sha256sum "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
