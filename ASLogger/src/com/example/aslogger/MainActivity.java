@@ -218,6 +218,9 @@ public class MainActivity extends Activity {
 				nmeaTextView.setText(nmea);
 			}
 		});
+		if (!onNmeaMessageListener.isRegistered()) {
+			Log.w("ASLogger", "Unable to register NMEA listener");
+		}
 
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
@@ -393,6 +396,10 @@ public class MainActivity extends Activity {
 	private void appendLine(File file, String line) {
 		PrintWriter out = null;
 		try {
+			File parent = file.getParentFile();
+			if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
+				throw new IOException("Unable to create " + parent);
+			}
 			out = new PrintWriter(new BufferedWriter(new FileWriter(file, true)));
 			out.println(line);
 			if (out.checkError()) throw new IOException("Unable to write " + file);

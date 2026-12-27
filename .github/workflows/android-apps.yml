@@ -99,18 +99,39 @@ jobs:
         run: |
           case "${{ matrix.app }}" in
             ASLogger)
-              test -f apk/ASLogger-release.apk && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
+              if test -f apk/ASLogger-release.apk; then
+                RUN=true
+                REASON="ASLogger APK artifact is available"
+              else
+                RUN=false
+                REASON="ASLogger APK artifact is missing; emulator test not run"
+              fi
               ;;
             GPSSMS)
-              test -f apk/GPSSMS-release.apk && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
+              if test -f apk/GPSSMS-release.apk; then
+                RUN=true
+                REASON="GPSSMS APK artifact is available"
+              else
+                RUN=false
+                REASON="GPSSMS APK artifact is missing; emulator test not run"
+              fi
               ;;
             servers)
-              test -f apk/GPSSvcSrv-release-apk/GPSSvcSrv-release.apk &&
-                test -f apk/AHRSSvcSrv-release-apk/AHRSSvcSrv-release.apk &&
-                echo "run=true" >> "$GITHUB_OUTPUT" ||
-                echo "run=false" >> "$GITHUB_OUTPUT"
+              if test -f apk/GPSSvcSrv-release-apk/GPSSvcSrv-release.apk &&
+                test -f apk/AHRSSvcSrv-release-apk/AHRSSvcSrv-release.apk; then
+                RUN=true
+                REASON="both server APK artifacts are available"
+              else
+                RUN=false
+                REASON="one or both server APK artifacts are missing; server emulator test not run"
+              fi
               ;;
           esac
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "reason=$REASON" >> "$GITHUB_OUTPUT"
+          if [ "$RUN" = "false" ]; then
+            echo "::warning title=Emulator test skipped::${REASON}"
+          fi
       - uses: android-actions/setup-android@v3
         if: ${{ steps.select.outputs.run == 'true' }}
         with:
@@ -122,6 +143,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Exercise ASLogger on Android 15
+        id: aslogger_test
         if: ${{ steps.select.outputs.run == 'true' && matrix.app == 'ASLogger' }}
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -130,6 +152,7 @@ jobs:
           arch: x86_64
           script: python3 ASLogger/tests/emulator_smoke.py apk/ASLogger-release.apk
       - name: Exercise GPSSMS on Android 15
+        id: gpssms_test
         if: ${{ steps.select.outputs.run == 'true' && matrix.app == 'GPSSMS' }}
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -138,6 +161,7 @@ jobs:
           arch: x86_64
           script: python3 GPSSMS/tests/emulator_smoke.py apk/GPSSMS-release.apk
       - name: Exercise GPS and AHRS servers on Android 15
+        id: servers_test
         if: ${{ steps.select.outputs.run == 'true' && matrix.app == 'servers' }}
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -145,3 +169,20 @@ jobs:
           target: google_apis
           arch: x86_64
           script: python3 GPSSvcSrv/tests/emulator_smoke.py apk/GPSSvcSrv-release-apk/GPSSvcSrv-release.apk apk/AHRSSvcSrv-release-apk/AHRSSvcSrv-release.apk
+      - name: Report emulator test status
+        if: ${{ always() }}
+        env:
+          TEST_SELECTED: ${{ steps.select.outputs.run }}
+          TEST_REASON: ${{ steps.select.outputs.reason }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ "$TEST_SELECTED" = "true" ] && [ "$JOB_STATUS" = "success" ]; then
+            echo "### Emulator test: passed" >> "$GITHUB_STEP_SUMMARY"
+            echo "$TEST_REASON; Android 15 smoke test passed." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$TEST_SELECTED" = "true" ]; then
+            echo "### Emulator test: failed or interrupted" >> "$GITHUB_STEP_SUMMARY"
+            echo "$TEST_REASON; inspect this job's failed steps." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Emulator test: skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "$TEST_REASON." >> "$GITHUB_STEP_SUMMARY"
+          fi

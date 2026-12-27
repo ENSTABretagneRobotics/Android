@@ -3,6 +3,7 @@ package com.example.gpssvcsrv;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.NotificationChannel;
+import android.app.RemoteViews;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -31,7 +32,12 @@ final class ServiceNotificationCompat {
 				PendingIntent contentIntent) {
 			Notification notification = new Notification(R.drawable.ic_launcher, text,
 					System.currentTimeMillis());
+			RemoteViews contentView = new RemoteViews(context.getPackageName(),
+					R.layout.notification_legacy);
+			contentView.setTextViewText(R.id.notification_title, title);
+			contentView.setTextViewText(R.id.notification_text, text);
 			notification.contentIntent = contentIntent;
+			notification.contentView = contentView;
 			notification.flags |= Notification.FLAG_ONGOING_EVENT;
 			return notification;
 		}

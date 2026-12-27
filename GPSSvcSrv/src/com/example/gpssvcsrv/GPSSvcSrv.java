@@ -173,6 +173,9 @@ public class GPSSvcSrv extends Service {
 						//Log.d(TAG, nmea);
 					}
 				});
+				if (!onNmeaMessageListener.isRegistered()) {
+					Log.w(TAG, "Unable to register NMEA listener");
+				}
 				locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0,
 						locationListener);
 			} catch (SecurityException e) {

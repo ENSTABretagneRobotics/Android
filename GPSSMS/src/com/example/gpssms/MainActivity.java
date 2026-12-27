@@ -167,6 +167,9 @@ public class MainActivity extends Activity {
 					nmeaTextView.setText(nmea);
 				}
 			});
+			if (!onNmeaMessageListener.isRegistered()) {
+				android.util.Log.w("GPSSMS", "Unable to register NMEA listener");
+			}
 		} catch (SecurityException e) {
 			if (onNmeaMessageListener != null) {
 				try {

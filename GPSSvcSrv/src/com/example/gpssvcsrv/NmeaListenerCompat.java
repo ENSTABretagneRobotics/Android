@@ -21,20 +21,25 @@ final class NmeaListenerCompat {
 	static NmeaListenerCompat register(LocationManager locationManager, Callback callback) {
 		Object listener = Build.VERSION.SDK_INT >= 24
 				? Api24.register(locationManager, callback)
-				: Api16.register(locationManager, callback);
+				: Legacy.register(locationManager, callback);
 		return new NmeaListenerCompat(locationManager, listener);
+	}
+
+	boolean isRegistered() {
+		return listener != null;
 	}
 
 	@SuppressLint("MissingPermission")
 	void unregister() {
+		if (listener == null) return;
 		if (Build.VERSION.SDK_INT >= 24) {
 			Api24.unregister(locationManager, listener);
 		} else {
-			Api16.unregister(locationManager, listener);
+			Legacy.unregister(locationManager, listener);
 		}
 	}
 
-	private static final class Api16 {
+	private static final class Legacy {
 		@SuppressLint("MissingPermission")
 		static Object register(LocationManager manager, final Callback callback) {
 			android.location.GpsStatus.NmeaListener listener =
@@ -44,8 +49,7 @@ final class NmeaListenerCompat {
 					callback.onNmeaMessage(nmea, timestamp);
 				}
 			};
-			manager.addNmeaListener(listener);
-			return listener;
+			return manager.addNmeaListener(listener) ? listener : null;
 		}
 
 		@SuppressLint("MissingPermission")
@@ -65,8 +69,7 @@ final class NmeaListenerCompat {
 					callback.onNmeaMessage(nmea, timestamp);
 				}
 			};
-			manager.addNmeaListener(listener);
-			return listener;
+			return manager.addNmeaListener(listener) ? listener : null;
 		}
 
 		@SuppressLint("MissingPermission")
