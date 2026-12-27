@@ -10,7 +10,7 @@ _ GPSSMS : Send repeatedly SMS with GPS info. Using SMS Backup & Restore (see ht
 
 Some similar applications are also partially available for the HTC HD2 (Windows Mobile 6.5), see http://www.ensta-bretagne.fr/lebars/WindowsMobile65.zip .
 
-Pre-requisites : 
+Usage : 
 _ Some apps such as ASLogger and possibly GPSSMS and others might require to disable auto screen rotation, stay on the foreground and leave the screen on to work properly.
 
 Installation :
