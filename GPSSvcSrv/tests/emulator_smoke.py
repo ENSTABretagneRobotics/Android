@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import time
+import traceback
 import xml.etree.ElementTree as ET
 
 
@@ -52,10 +53,32 @@ def start(package):
     adb("shell", "am", "start", "-n", package + "/.MainActivity")
 
 
+def slide(to_right):
+    root = wait_for("slide control", ui_root)
+    for node in root.iter():
+        if node.get("resource-id", "").endswith(":id/seekBar1"):
+            x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+            adb("shell", "input", "swipe", str((x1 + x2) // 2), str((y1 + y2) // 2),
+                str(x2 - 2 if to_right else x1 + 2), str((y1 + y2) // 2), "1000")
+            return
+    raise AssertionError("Slide control not found")
+
+
+def stopped(package, service):
+    return service not in adb("shell", "dumpsys", "activity", "services", package)
+
+
 def connect(port):
     def attempt():
         try:
             client = socket.create_connection(("127.0.0.1", port), timeout=1)
+            client.settimeout(0.5)
+            try:
+                if not client.recv(1, socket.MSG_PEEK):
+                    client.close()
+                    return None
+            except socket.timeout:
+                pass
             client.settimeout(1)
             return client
         except OSError:
@@ -69,7 +92,10 @@ def receive(client, expected, inject, timeout=45):
     while time.monotonic() < deadline:
         inject()
         try:
-            data += client.recv(65536)
+            chunk = client.recv(65536)
+            if not chunk:
+                raise AssertionError("TCP connection closed before receiving %r" % expected)
+            data += chunk
         except socket.timeout:
             pass
         if expected in data:
@@ -97,6 +123,14 @@ def inject_gps(longitude, latitude, nmea):
     assert "OK" in adb("emu", "geo", "nmea", nmea)
 
 
+def location_delivered(package, latitude, longitude):
+    location = adb("shell", "dumpsys", "location", check=False)
+    match = re.search(r"last location=Location\[gps (-?\d+\.\d+),(-?\d+\.\d+)", location)
+    return (match is not None and abs(float(match.group(1)) - latitude) < 0.0001
+            and abs(float(match.group(2)) - longitude) < 0.0001
+            and "gps provider delivered location[" in location and package in location)
+
+
 def inject_orientation(values):
     assert "OK" in adb("emu", "sensor", "set", "orientation", values)
 
@@ -113,15 +147,7 @@ def wake_screen():
     adb("shell", "wm", "dismiss-keyguard")
 
 
-def main(gps_apk, ahrs_apk):
-    print("Android", adb("shell", "getprop", "ro.build.version.release").strip(), flush=True)
-    for apk in (gps_apk, ahrs_apk):
-        print(adb("install", apk).strip(), flush=True)
-    adb("shell", "svc", "wifi", "disable")
-    adb("shell", "svc", "data", "disable")
-    adb("forward", "tcp:4001", "tcp:4001")
-    adb("forward", "tcp:4007", "tcp:4007")
-
+def test_gps():
     gps = "com.example.gpssvcsrv"
     start(gps)
     wait_for("GPS first-launch location permission", tap_permission)
@@ -131,13 +157,25 @@ def main(gps_apk, ahrs_apk):
     first = sentence("GPGGA,123519,4822.800,N,00429.400,W,1,08,0.9,12.0,M,0.0,M,,")
     second = sentence("GPGGA,123520,4824.000,N,00428.200,W,1,08,0.9,12.0,M,0.0,M,,")
     third = sentence("GPGGA,123521,4823.400,N,00428.800,W,1,08,0.9,12.0,M,0.0,M,,")
+    fourth = sentence("GPGGA,123522,4824.600,N,00427.600,W,1,08,0.9,12.0,M,0.0,M,,")
     receive(client, first.encode(), lambda: inject_gps(-4.49, 48.38, first))
+    wait_for("first GPS fix delivered to service", lambda: location_delivered(gps, 48.38, -4.49))
     disconnect(client)
     client = connect(4001)
     receive(client, second.encode(), lambda: inject_gps(-4.47, 48.40, second))
+    wait_for("changed GPS fix delivered to service", lambda: location_delivered(gps, 48.40, -4.47))
     sleep_screen()
     receive(client, third.encode(), lambda: inject_gps(-4.48, 48.39, third))
     wake_screen()
+    adb("shell", "input", "keyevent", "HOME")
+    receive(client, fourth.encode(), lambda: inject_gps(-4.46, 48.41, fourth))
+    disconnect(client)
+    start(gps)
+    slide(False)
+    wait_for("GPS service stop", lambda: stopped(gps, "GPSSvcSrv"))
+    slide(True)
+    client = connect(4001)
+    receive(client, first.encode(), lambda: inject_gps(-4.49, 48.38, first))
     disconnect(client)
     adb("shell", "am", "force-stop", gps)
     start(gps)
@@ -146,8 +184,10 @@ def main(gps_apk, ahrs_apk):
     receive(client, first.encode(), lambda: inject_gps(-4.49, 48.38, first))
     disconnect(client)
     adb("shell", "am", "force-stop", gps)
-    print("GPS: permissions, NMEA TCP, reconnection, screen-off and restart passed", flush=True)
+    print("GPS: permissions, NMEA TCP, reconnection, screen-off, background and restart passed", flush=True)
 
+
+def test_ahrs():
     ahrs = "com.example.ahrssvcsrv"
     start(ahrs)
     client = connect(4007)
@@ -161,6 +201,13 @@ def main(gps_apk, ahrs_apk):
     adb("shell", "input", "keyevent", "HOME")
     receive(client, b"#YPR=60.00,-35.00,-25.00\r\n", lambda: inject_orientation("60:35:25"))
     disconnect(client)
+    start(ahrs)
+    slide(False)
+    wait_for("AHRS service stop", lambda: stopped(ahrs, "AHRSSvcSrv"))
+    slide(True)
+    client = connect(4007)
+    receive(client, b"#YPR=70.00,-40.00,-30.00\r\n", lambda: inject_orientation("70:40:30"))
+    disconnect(client)
     adb("shell", "am", "force-stop", ahrs)
     start(ahrs)
     client = connect(4007)
@@ -168,6 +215,34 @@ def main(gps_apk, ahrs_apk):
     disconnect(client)
     adb("shell", "am", "force-stop", ahrs)
     print("AHRS: sensor TCP, reconnection, screen-off, background and restart passed", flush=True)
+
+
+def main(gps_apk, ahrs_apk):
+    print("Android", adb("shell", "getprop", "ro.build.version.release").strip(), flush=True)
+    for apk in (gps_apk, ahrs_apk):
+        print(adb("install", apk).strip(), flush=True)
+    adb("shell", "svc", "wifi", "disable")
+    adb("shell", "svc", "data", "disable")
+    adb("forward", "tcp:4001", "tcp:4001")
+    adb("forward", "tcp:4007", "tcp:4007")
+    failures = []
+    for name, package, test in (
+            ("GPS", "com.example.gpssvcsrv", test_gps),
+            ("AHRS", "com.example.ahrssvcsrv", test_ahrs)):
+        try:
+            test()
+        except Exception:
+            traceback.print_exc()
+            print("Services:", adb("shell", "dumpsys", "activity", "services", package, check=False), flush=True)
+            print("Location:", adb("shell", "dumpsys", "location", check=False), flush=True)
+            print("Sensors:", adb("shell", "dumpsys", "sensorservice", check=False), flush=True)
+            print(adb("logcat", "-d", "-t", "1500", check=False), flush=True)
+            failures.append(name)
+        finally:
+            adb("shell", "am", "force-stop", package)
+            wake_screen()
+    if failures:
+        raise AssertionError("Tests failed: " + ", ".join(failures))
 
 
 if __name__ == "__main__":
