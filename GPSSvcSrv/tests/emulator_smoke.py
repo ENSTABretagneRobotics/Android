@@ -266,6 +266,20 @@ def test_shutdown(package, service, port, expected, inject):
         stop(previous_exits)
         print(service + " rapid stop/start cycle " + str(cycle + 1), flush=True)
 
+    for cycle in range(3):
+        previous_waits = count("Waiting for TCP client")
+        previous_exits = count("Network thread exited")
+        slide(True)
+        wait_listening(previous_waits)
+        previous_waits = count("Waiting for TCP client")
+        slide(False)
+        slide(True)
+        wait_listening(previous_waits)
+        wait_for(service + " previous worker exit",
+                 lambda: count("Network thread exited") > previous_exits, timeout=5)
+        stop(count("Network thread exited"))
+        print(service + " immediate restart cycle " + str(cycle + 1), flush=True)
+
     previous_waits = count("Waiting for TCP client")
     slide(True)
     wait_listening(previous_waits)
