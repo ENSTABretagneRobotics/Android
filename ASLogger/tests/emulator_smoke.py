@@ -115,7 +115,11 @@ def main(apk):
                                                   "Allow access to manage all files"))
     wait_for("all-files access", lambda: "allow" in adb(
         "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower())
+    adb("shell", "rmdir", "/sdcard/Download")
     adb("shell", "input", "keyevent", "BACK")
+    wait_for("Downloads directory recreation", lambda: "exists" in adb(
+        "shell", "sh", "-c", "test -d /sdcard/Download && echo exists",
+        check=False))
 
     inject(-4.49, 48.38, "1:2:8")
     wait_for("first location", lambda: any(
