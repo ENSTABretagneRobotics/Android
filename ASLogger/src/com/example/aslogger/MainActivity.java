@@ -3,6 +3,7 @@ package com.example.aslogger;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.io.PrintWriter;
 
 import android.app.Activity;
@@ -21,10 +22,14 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Menu;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
+
+	private boolean writeErrorReported;
 
 	private PowerManager powerManager;
 	private PowerManager.WakeLock sdwl;
@@ -130,18 +135,7 @@ public class MainActivity extends Activity {
 				Environment
 						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
 				"log.txt");
-		PrintWriter out = null;
-		try {
-			out = new PrintWriter(
-					new BufferedWriter(new FileWriter(file, true)));
-			out.println("systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
-		} catch (Exception e) {
-
-		} finally {
-			if (out != null) {
-				out.close();
-			}
-		}
+		appendLine(file, "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
 		 
 		// Get the Location Manager.
 		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -187,18 +181,7 @@ public class MainActivity extends Activity {
 						Environment
 								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
 						"nmea.txt");
-				PrintWriter out = null;
-				try {
-					out = new PrintWriter(new BufferedWriter(new FileWriter(
-							file, true)));
-					out.println(nmea);
-				} catch (Exception e) {
-
-				} finally {
-					if (out != null) {
-						out.close();
-					}
-				}
+				appendLine(file, nmea);
 				nmeaTextView.setText(nmea);
 			}
 		};
@@ -366,20 +349,22 @@ public class MainActivity extends Activity {
 				Environment
 						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
 				"log.txt");
-		PrintWriter out = null;
-		try {
-			out = new PrintWriter(
-					new BufferedWriter(new FileWriter(file, true)));
-			out.println(systemNanoTime + ";" + utcMilliTime + ";" + latitude
-					+ ";" + longitude + ";" + altitude + ";" + speed + ";"
-					+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
-					+ gyrx + ";" + gyry + ";" + gyrz + ";" + accx + ";" + accy
-					+ ";" + accz + ";");
-		} catch (Exception e) {
+		appendLine(file, systemNanoTime + ";" + utcMilliTime + ";" + latitude
+				+ ";" + longitude + ";" + altitude + ";" + speed + ";"
+				+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
+				+ gyrx + ";" + gyry + ";" + gyrz + ";" + accx + ";" + accy
+				+ ";" + accz + ";");
+	}
 
-		} finally {
-			if (out != null) {
-				out.close();
+	private void appendLine(File file, String line) {
+		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file, true)))) {
+			out.println(line);
+			if (out.checkError()) throw new IOException("Unable to write " + file);
+		} catch (IOException | SecurityException e) {
+			if (!writeErrorReported) {
+				writeErrorReported = true;
+				Log.e("ASLogger", "Unable to write " + file, e);
+				Toast.makeText(this, "Cannot write to Downloads: " + e.getMessage(), Toast.LENGTH_LONG).show();
 			}
 		}
 	}
