@@ -100,6 +100,29 @@ merely to obtain successful builds or tests.
 Distinguish application failures from limitations of the testing
 environment.
 
+# GitHub Actions verification
+
+When using GitHub Actions to build or test changes, monitor the
+corresponding workflow runs and inspect their actual results.
+
+Do not consider triggering a workflow equivalent to executing
+or passing its tests.
+
+If a workflow fails, investigate its logs, make the necessary
+corrections, and run the relevant checks again.
+
+Whenever practical, complete this build-test-fix cycle within
+the same agent task.
+
+If a workflow requires human authorization, identify the exact
+workflow and approval required.
+
+Prefer direct builds and tests in the agent environment when
+this avoids unnecessary workflow approval delays.
+
+Do not report a build or test as successful unless its result
+has actually been verified.
+
 # Completion and reporting
 
 Before finishing, review the changes and build and test the affected

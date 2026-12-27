@@ -6,10 +6,12 @@ import java.util.Locale;
 import java.util.Timer;
 import java.util.TimerTask;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 //import android.location.GpsStatus;
 import android.location.OnNmeaMessageListener;
 import android.location.Location;
@@ -27,6 +29,9 @@ import android.widget.EditText;
 import android.widget.TextView;
 
 public class MainActivity extends Activity {
+
+	private static final int REQUEST_PERMISSIONS = 1;
+	private boolean locationUpdatesRegistered;
 
 	private PowerManager powerManager;
 	private PowerManager.WakeLock sdwl;
@@ -96,24 +101,11 @@ public class MainActivity extends Activity {
 		
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
-		/*nmeaListener = new GpsStatus.NmeaListener() {
-			public void onNmeaReceived(long timestamp, String nmea) {
-				nmeaTextView.setText(nmea);
-			}
-		};
-
-		// Register the NMEA listener.
-		locationManager.addNmeaListener(nmeaListener);*/
-		
 		onNmeaMessageListener = new OnNmeaMessageListener() {
 			public void onNmeaMessage(String nmea, long timestamp) {
 				nmeaTextView.setText(nmea);
 			}
 		};
-
-		// Register the NMEA listener.
-		//locationManager.addNmeaListener(Context.getMainExecutor(), onNmeaMessageListener);
-		locationManager.addNmeaListener(onNmeaMessageListener);		
 
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
@@ -142,11 +134,6 @@ public class MainActivity extends Activity {
 			}
 		};
 
-		// Register the listener with the Location Manager to receive location
-		// updates from GPS.
-		locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
-				0, locationListener);
-
 		phone = null;
 		sms = null;
 		period = 0;
@@ -154,6 +141,62 @@ public class MainActivity extends Activity {
 		statusTextView.setText("Status : Waiting for configuration");
 
 		updateTimer = new Timer();
+		ensurePermissionsAndStart();
+	}
+
+	private boolean hasLocationPermission() {
+		return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+	}
+
+	private boolean hasSmsPermission() {
+		return checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED;
+	}
+
+	private void ensurePermissionsAndStart() {
+		if (!hasLocationPermission() || !hasSmsPermission()) {
+			requestPermissions(new String[] {
+					Manifest.permission.ACCESS_FINE_LOCATION,
+					Manifest.permission.SEND_SMS
+			}, REQUEST_PERMISSIONS);
+			return;
+		}
+		startLocationUpdates();
+	}
+
+	private void startLocationUpdates() {
+		if (locationUpdatesRegistered || !hasLocationPermission()) {
+			return;
+		}
+		try {
+			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
+					0, locationListener);
+			locationManager.addNmeaListener(onNmeaMessageListener);
+			locationUpdatesRegistered = true;
+		} catch (SecurityException e) {
+			statusTextView.setText("Status : Location permission required");
+			return;
+		}
+		statusTextView.setText(hasSmsPermission()
+				? "Status : Waiting for configuration"
+				: "Status : SMS permission required");
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions,
+			int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode != REQUEST_PERMISSIONS) {
+			return;
+		}
+		if (hasLocationPermission()) {
+			startLocationUpdates();
+			checkGpsEnabled();
+		} else {
+			statusTextView.setText("Status : Location permission required");
+		}
+		if (!hasSmsPermission()) {
+			statusTextView.setText("Status : SMS permission required");
+		}
 	}
 
 	public void updateSMS(View view) {
@@ -166,6 +209,12 @@ public class MainActivity extends Activity {
 			sms = smsEditText.getText().toString();
 			period = Integer.parseInt(periodEditText.getText().toString());
 			if ((phone != null) && (phone.compareTo("") != 0) && (period >= 1)) {
+				if (!hasSmsPermission()) {
+					statusTextView.setText("Status : SMS permission required");
+					updateTimer.cancel();
+					updateTimer.purge();
+					return;
+				}
 				phoneTextView.setText("Phone number (" + phone + ")");
 				smsTextView.setText("SMS text (" + sms + ")");
 				periodTextView.setText("Period in s (" + String.valueOf(period) + ")");
@@ -190,6 +239,10 @@ public class MainActivity extends Activity {
 	public void update() {
 		statusTextView.setText("Status : Sending");
 		try {
+			if (!hasSmsPermission()) {
+				statusTextView.setText("Status : SMS permission required");
+				return;
+			}
 			String text = sms + "\nLAT:" + latitude + "\nLON:" + longitude
 					+ "\nALT:" + altitude + "\nSOG:" + speed + "\nCOG:"
 					+ bearing + "\nDATE:" + getDate() + "\nBAT:"
@@ -209,9 +262,10 @@ public class MainActivity extends Activity {
 		updateTimer.cancel();
 		updateTimer.purge();
 
-		locationManager.removeUpdates(locationListener);
-		locationManager.removeNmeaListener(onNmeaMessageListener);
-		//locationManager.removeNmeaListener(nmeaListener);
+		if (locationUpdatesRegistered) {
+			locationManager.removeUpdates(locationListener);
+			locationManager.removeNmeaListener(onNmeaMessageListener);
+		}
 		pwl.release();
 		sdwl.release();
 	}
@@ -230,11 +284,12 @@ public class MainActivity extends Activity {
 		// The activity is either being restarted or started for the first time
 		// so this is where we should make sure that GPS is enabled.
 
-		// Check if GPS is enabled.
-		boolean gpsEnabled = locationManager
-				.isProviderEnabled(LocationManager.GPS_PROVIDER);
-		if (!gpsEnabled) {
-			// Allow the user to enable manually GPS.
+		checkGpsEnabled();
+	}
+
+	private void checkGpsEnabled() {
+		if (hasLocationPermission()
+				&& !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
 			enableLocationSettings();
 		}
 	}
