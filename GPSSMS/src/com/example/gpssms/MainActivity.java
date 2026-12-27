@@ -98,13 +98,6 @@ public class MainActivity extends Activity {
 		
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
-		onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
-				new NmeaListenerCompat.Callback() {
-			public void onNmeaMessage(String nmea, long timestamp) {
-				nmeaTextView.setText(nmea);
-			}
-		});
-
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
 			public void onLocationChanged(Location location) {
@@ -168,9 +161,30 @@ public class MainActivity extends Activity {
 		try {
 			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
 					0, locationListener);
-			locationManager.addNmeaListener(onNmeaMessageListener);
 			locationUpdatesRegistered = true;
+			onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
+					new NmeaListenerCompat.Callback() {
+				public void onNmeaMessage(String nmea, long timestamp) {
+					nmeaTextView.setText(nmea);
+				}
+			});
 		} catch (SecurityException e) {
+			if (onNmeaMessageListener != null) {
+				try {
+					onNmeaMessageListener.unregister();
+				} catch (SecurityException cleanupError) {
+					android.util.Log.w("GPSSMS", "Unable to remove NMEA listener", cleanupError);
+				}
+				onNmeaMessageListener = null;
+			}
+			if (locationUpdatesRegistered) {
+				try {
+					locationManager.removeUpdates(locationListener);
+				} catch (SecurityException cleanupError) {
+					android.util.Log.w("GPSSMS", "Unable to remove location listener", cleanupError);
+				}
+				locationUpdatesRegistered = false;
+			}
 			statusTextView.setText("Status : Location permission required");
 			return;
 		}

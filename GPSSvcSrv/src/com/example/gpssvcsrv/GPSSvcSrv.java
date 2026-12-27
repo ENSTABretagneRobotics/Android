@@ -140,19 +140,6 @@ public class GPSSvcSrv extends Service {
 				enableLocationSettings();
 			}
 
-			onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
-					new NmeaListenerCompat.Callback() {
-				public void onNmeaMessage(String nmea, long timestamp) {
-					synchronized (latestdata) {
-						latestdata[dataindex] = nmea;
-						dataindex++;
-						dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
-					}
-					//Log.d(TAG, nmea);
-				}
-			});
-			
-
 			// Define a listener that responds to location updates.
 			locationListener = new LocationListener() {
 				public void onLocationChanged(Location location) {
@@ -170,12 +157,29 @@ public class GPSSvcSrv extends Service {
 				}
 			};
 
-			// Register the listener with the Location Manager to receive
-			// location updates from GPS.
-			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0, locationListener);
-
 			synchronized (socketLock) {
 				bStop = false;
+			}
+
+			try {
+				onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
+						new NmeaListenerCompat.Callback() {
+					public void onNmeaMessage(String nmea, long timestamp) {
+						synchronized (latestdata) {
+							latestdata[dataindex] = nmea;
+							dataindex++;
+							dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
+						}
+						//Log.d(TAG, nmea);
+					}
+				});
+				locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0, 0,
+						locationListener);
+			} catch (SecurityException e) {
+				Log.e(TAG, "Location permission was revoked while starting the service", e);
+				stopServer();
+				stopSelfResult(startId);
+				return START_NOT_STICKY;
 			}
 			
 			networkThread = new Thread(new Runnable() {
@@ -237,8 +241,16 @@ public class GPSSvcSrv extends Service {
 		catch (java.io.IOException e) { Log.e(TAG, "Error closing client socket", e); }
 		try { if (server != null) server.close(); }
 		catch (java.io.IOException e) { Log.e(TAG, "Error closing server socket", e); }
-		locationManager.removeUpdates(locationListener);
-		onNmeaMessageListener.unregister();
+		try {
+			if (locationListener != null) locationManager.removeUpdates(locationListener);
+		} catch (SecurityException e) {
+			Log.w(TAG, "Location permission was revoked before listener cleanup", e);
+		}
+		try {
+			if (onNmeaMessageListener != null) onNmeaMessageListener.unregister();
+		} catch (SecurityException e) {
+			Log.w(TAG, "Location permission was revoked before NMEA cleanup", e);
+		}
 		if (pwl != null && pwl.isHeld()) pwl.release();
 		if (sdwl != null && sdwl.isHeld()) sdwl.release();
 		stopForeground(true);
