@@ -112,7 +112,7 @@ public class GPSSvcSrv extends Service {
 			networkThread = null;
 			if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
 				Log.e(TAG, "Precise location permission is required");
-				stopSelf();
+				stopSelfResult(startId);
 				return START_NOT_STICKY;
 			}
 			Log.d(TAG, "Starting GPSSvcSrv service");			
@@ -233,7 +233,7 @@ public class GPSSvcSrv extends Service {
 			stopServer();
 
 			Log.d(TAG, "GPSSvcSrv service stopped");
-			stopSelf();
+			stopSelfResult(startId);
 		}
 		return START_NOT_STICKY;
 	}

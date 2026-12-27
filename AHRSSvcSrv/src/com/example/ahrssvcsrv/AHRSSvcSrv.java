@@ -242,7 +242,7 @@ public class AHRSSvcSrv extends Service {
 			stopServer();
 
 			Log.d(TAG, "AHRSSvcSrv service stopped");
-			stopSelf();
+			stopSelfResult(startId);
 		}
 		return START_NOT_STICKY;
 	}
