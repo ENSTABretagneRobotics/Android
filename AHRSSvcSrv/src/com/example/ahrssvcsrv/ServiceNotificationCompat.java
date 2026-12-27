@@ -3,11 +3,11 @@ package com.example.ahrssvcsrv;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.NotificationChannel;
-import android.app.RemoteViews;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.os.Build;
+import android.widget.RemoteViews;
 
 final class ServiceNotificationCompat {
 	static Notification create(Context context, String channelId, String channelName,
