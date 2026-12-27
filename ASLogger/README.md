@@ -50,7 +50,7 @@ different machine or GitHub Actions runner normally has a different generated
 key and likewise cannot update an existing installation. Keep your own
 `~/.android/debug.keystore` securely if you need compatible local updates; do
 not commit or publish it. The checked-in APK's signing certificate SHA-256 is
-`e3086a30ccf5194a4829be77865de6724b8b421f39830ac4a9c49921d6cdf28f`.
+`a01804e8c6138c9c0652dada5eb999b499aa18d8d48592d919ad1891be451bb9`.
 
 ## Build
 
@@ -77,11 +77,12 @@ require an authorized maintainer to approve a run.
 
 ## Compatibility and validation
 
-The checked-in APK is the Gradle release artifact tested in
-[run 52012094251](https://github.com/ENSTABretagneRobotics/Android/actions/runs/52012094251).
+The checked-in APK is the Gradle release artifact from
+[workflow run 52175680407](https://github.com/ENSTABretagneRobotics/Android/actions/runs/52175680407).
 Its SHA-256 is
-`f78909fec5470fa7656ee61f64b00fcdd8d0f5e3bc06ac34a505e48568ba842c`;
-it uses APK Signature Scheme v2 and is not debuggable.
+`0006bd0f14da17fec1de59de0f72d531d27c585d2cfcec51732356415fac79eb`.
+APK Signature Schemes v1 and v2 both verify with minimum SDK 16; the
+generated manifest reports min SDK 16 and target SDK 30.
 
 On an Android 15 emulator the APK installed normally, requested permissions,
 recorded offline simulated GPS, NMEA, orientation, gyroscope and accelerometer

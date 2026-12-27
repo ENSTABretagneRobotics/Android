@@ -64,9 +64,12 @@ machines or GitHub Actions runners normally have different signing keys, so
 they cannot update each other's installations. Uninstall a differently
 signed prior build before installing; back up any important data first.
 
-The **GPSSMS APK** GitHub Actions workflow uploads the signed APK as soon as
-the build succeeds, then runs its separate Android 15 emulator test. The
-artifact can be downloaded from that workflow run.
+The checked-in [`bin/GPSSMS.apk`](bin/GPSSMS.apk) is the release artifact
+from [workflow run 52175680414](https://github.com/ENSTABretagneRobotics/Android/actions/runs/52175680414).
+Its SHA-256 is
+`e65461d73af7fff330531fcd4939aec2021bae76b449c487e5060f730a72a344`;
+APK Signature Schemes v1 and v2 verify with minimum SDK 16. The **GPSSMS
+APK** GitHub Actions workflow continues to upload a downloadable APK artifact.
 
 ## Verification and limitations
 

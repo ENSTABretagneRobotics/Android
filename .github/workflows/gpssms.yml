@@ -30,6 +30,15 @@ jobs:
       - name: Build signed release APK
         working-directory: GPSSMS
         run: ./gradlew --no-daemon lintRelease assembleRelease
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPSSMS-lint-report
+          path: |
+            GPSSMS/build/reports/lint-results-release.html
+            GPSSMS/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt
+          if-no-files-found: ignore
       - name: Verify APK manifest, signature and checksum
         run: |
           APK=GPSSMS/build/outputs/apk/release/GPSSMS-release.apk

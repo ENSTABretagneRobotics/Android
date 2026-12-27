@@ -47,7 +47,12 @@ signed with the build machine's Android debug key. Different machines or
 Actions runners normally use different keys: uninstall a differently
 signed version before installing, backing up any important data first.
 
-The workflow uploads each APK before running the separate emulator job.
+The checked-in [`bin/GPSSvcSrv.apk`](bin/GPSSvcSrv.apk) is the release
+artifact from [workflow run 52175680467](https://github.com/ENSTABretagneRobotics/Android/actions/runs/52175680467).
+Its SHA-256 is
+`623da00e3a0a9ccdf4bec79f7b5ddddb63a770ba3405e761d03f36152ced8ff5`;
+APK Signature Schemes v1 and v2 verify with minimum SDK 16. The workflow
+continues to upload downloadable APK artifacts before running its emulator job.
 The Android 15 emulator verifies GPS service startup, NMEA delivery, TCP
 formatting and stop/restart behavior. The service retains a legacy NMEA
 listener and API 16-compatible notification and permission handling, but API 16

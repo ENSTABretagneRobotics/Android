@@ -36,6 +36,15 @@ jobs:
       - name: Build signed release APK
         working-directory: ${{ matrix.app }}
         run: ./gradlew --no-daemon lintRelease assembleRelease
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-lint-report
+          path: |
+            ${{ matrix.app }}/build/reports/lint-results-release.html
+            ${{ matrix.app }}/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt
+          if-no-files-found: ignore
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

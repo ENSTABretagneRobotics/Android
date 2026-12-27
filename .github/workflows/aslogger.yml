@@ -30,6 +30,15 @@ jobs:
       - name: Build signed release APK
         working-directory: ASLogger
         run: ./gradlew --no-daemon lintRelease assembleRelease
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASLogger-lint-report
+          path: |
+            ASLogger/build/reports/lint-results-release.html
+            ASLogger/build/intermediates/lint_intermediate_text_report/release/lintReportRelease/lint-results-release.txt
+          if-no-files-found: ignore
       - name: Verify APK manifest, signature and checksum
         run: |
           APK=ASLogger/build/outputs/apk/release/ASLogger-release.apk

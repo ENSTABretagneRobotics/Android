@@ -49,7 +49,12 @@ signed with the build machine's Android debug key. Different machines or
 Actions runners normally use different keys: uninstall a differently
 signed version before installing, backing up any important data first.
 
-The workflow uploads each APK before running the separate emulator job.
+The checked-in [`bin/AHRSSvcSrv.apk`](bin/AHRSSvcSrv.apk) is the release
+artifact from [workflow run 52175680467](https://github.com/ENSTABretagneRobotics/Android/actions/runs/52175680467).
+Its SHA-256 is
+`6594c2c6c65196e51fc55b88e3b5f3e3238bee0f7b6d56e90cd5a4f44eee84c9`;
+APK Signature Schemes v1 and v2 verify with minimum SDK 16. The workflow
+continues to upload downloadable APK artifacts before running its emulator job.
 Android 15 emulator coverage includes AHRS output formatting and service
 stop/restart. API 16 uses the legacy notification builder and existing
 orientation sensor without requiring a gyroscope; API 16 installation and
