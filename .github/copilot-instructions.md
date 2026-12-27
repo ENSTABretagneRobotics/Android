@@ -38,8 +38,6 @@ When migrating applications to newer Android versions:
 - Avoid fixing unrelated limitations that were already acceptable
   in previous versions.
 
-Preserve compatibility with older Android versions whenever reasonably possible. Do not increase minSdkVersion solely because compileSdkVersion or targetSdkVersion is increased. Prefer standard Android framework APIs and runtime API-level checks over introducing additional dependencies. If maintaining legacy compatibility is impractical, explain the specific technical limitations and prefer shared source code with separate build configurations over maintaining independent application implementations.
-
 Maintain consistency between applications whenever relevant.
 
 Before introducing new implementation patterns, inspect similar
@@ -93,11 +91,6 @@ automated validation, and downloadable artifacts.
 If workflow execution requires human authorization, identify
 the exact approval required.
 
-Avoid redundant GitHub Actions runs on pull requests. Restrict push
-triggers to permanent integration branches, while preserving
-pull_request triggers, relevant path filters, and manual workflow
-execution where appropriate.
-
 Do not create additional branches or pull requests merely to
 circumvent approval requirements.
 
@@ -106,29 +99,6 @@ merely to obtain successful builds or tests.
 
 Distinguish application failures from limitations of the testing
 environment.
-
-# GitHub Actions verification
-
-When using GitHub Actions to build or test changes, monitor the
-corresponding workflow runs and inspect their actual results.
-
-Do not consider triggering a workflow equivalent to executing
-or passing its tests.
-
-If a workflow fails, investigate its logs, make the necessary
-corrections, and run the relevant checks again.
-
-Whenever practical, complete this build-test-fix cycle within
-the same agent task.
-
-If a workflow requires human authorization, identify the exact
-workflow and approval required.
-
-Prefer direct builds and tests in the agent environment when
-this avoids unnecessary workflow approval delays.
-
-Do not report a build or test as successful unless its result
-has actually been verified.
 
 # Completion and reporting
 
