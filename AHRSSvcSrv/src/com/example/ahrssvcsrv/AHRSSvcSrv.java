@@ -300,12 +300,14 @@ public class AHRSSvcSrv extends Service {
 
 		try {
 			ServerSocketChannel server = ServerSocketChannel.open();
+			boolean published;
 			synchronized (socketLock) {
-				if (bStop) {
-					server.close();
-					return EXIT_FAILURE;
-				}
-				ssc = server;
+				published = !bStop;
+				if (published) ssc = server;
+			}
+			if (!published) {
+				server.close();
+				return EXIT_FAILURE;
 			}
 			ServerSocket ss = ssc.socket();
 			ss.setSoTimeout(timeout); // Would be only for accept...?
@@ -377,12 +379,14 @@ public class AHRSSvcSrv extends Service {
 			ServerSocket ss = ssc.socket();
 			Socket s = ss.accept();
 			SocketChannel client = s.getChannel();
+			boolean published;
 			synchronized (socketLock) {
-				if (bStop) {
-					s.close();
-					return EXIT_FAILURE;
-				}
-				sc = client;
+				published = !bStop;
+				if (published) sc = client;
+			}
+			if (!published) {
+				s.close();
+				return EXIT_FAILURE;
 			}
 
 			System.out.println("Accepted connection from "+s);
