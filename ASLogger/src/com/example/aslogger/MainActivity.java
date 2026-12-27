@@ -260,8 +260,13 @@ public class MainActivity extends Activity {
 
 		// Register the listener with the Location Manager to receive location
 		// updates from GPS.
-		locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
-				0, locationListener);
+		try {
+			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
+					0, locationListener);
+		} catch (SecurityException e) {
+			Log.e("ASLogger", "Location permission was revoked while starting GPS updates", e);
+			Toast.makeText(this, "Cannot access GPS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+		}
 
 		// For 2.2 : TYPE_ORIENTATION (but deprecated and probably replaced by
 		// TYPE_ROTATION_VECTOR), TYPE_GYROSCOPE declared but not fully
