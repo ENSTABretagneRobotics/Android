@@ -15,7 +15,6 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.BatteryManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.PowerManager;
@@ -356,14 +355,7 @@ public class MainActivity extends Activity {
 			level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
 			scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
 		} catch (Exception e) {
-			try {
-				BatteryManager batteryManager = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
-				if (Build.VERSION.SDK_INT < 21) return -1;
-				level = BatteryCompat.getCapacity(batteryManager);
-				scale = 1;
-			} catch (Exception e2) {
-				return -1;
-			}
+			return -1;
 		}
 		if ((level < 0) || (scale <= 0)) {
 			return -1;

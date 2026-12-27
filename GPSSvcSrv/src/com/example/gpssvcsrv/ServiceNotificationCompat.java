@@ -14,9 +14,44 @@ final class ServiceNotificationCompat {
 		if (Build.VERSION.SDK_INT >= 26) {
 			return Api26.create(context, channelId, channelName, title, text, contentIntent);
 		}
-		return new Notification.Builder(context).setSmallIcon(R.drawable.ic_launcher)
-				.setContentTitle(title).setContentText(text).setContentIntent(contentIntent)
-				.setOngoing(true).build();
+		if (Build.VERSION.SDK_INT >= 11) {
+			return Api11.create(context, title, text, contentIntent);
+		}
+		return Api5.create(context, title, text, contentIntent);
+	}
+
+	static int stopIntentFlags() {
+		return Build.VERSION.SDK_INT >= 23
+				? Api23.stopIntentFlags()
+				: PendingIntent.FLAG_UPDATE_CURRENT;
+	}
+
+	private static final class Api5 {
+		static Notification create(Context context, String title, String text,
+				PendingIntent contentIntent) {
+			Notification notification = new Notification(R.drawable.ic_launcher, text,
+					System.currentTimeMillis());
+			notification.setLatestEventInfo(context, title, text, contentIntent);
+			notification.flags |= Notification.FLAG_ONGOING_EVENT;
+			return notification;
+		}
+	}
+
+	@TargetApi(11)
+	private static final class Api11 {
+		static Notification create(Context context, String title, String text,
+				PendingIntent contentIntent) {
+			return new Notification.Builder(context).setSmallIcon(R.drawable.ic_launcher)
+					.setContentTitle(title).setContentText(text).setContentIntent(contentIntent)
+					.setOngoing(true).build();
+		}
+	}
+
+	@TargetApi(23)
+	private static final class Api23 {
+		static int stopIntentFlags() {
+			return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+		}
 	}
 
 	@TargetApi(26)

@@ -109,7 +109,7 @@ public class GPSSvcSrv extends Service {
 			Log.d(TAG, "Starting GPSSvcSrv service");			
 			PendingIntent stopIntent = PendingIntent.getService(this, 0,
 					new Intent(this, GPSSvcSrv.class).setAction("STOP"),
-					PendingIntent.FLAG_UPDATE_CURRENT);
+					ServiceNotificationCompat.stopIntentFlags());
 			Notification notification = ServiceNotificationCompat.create(this, "gps_service",
 					"GPS server", "GPSSvcSrv Service", "Click to stop", stopIntent);
 			startForeground(1, notification);

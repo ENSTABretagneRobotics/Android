@@ -41,20 +41,12 @@ final class NmeaListenerCompat {
 					callback.onNmeaMessage(nmea, timestamp);
 				}
 			};
-			try {
-				manager.addNmeaListener(listener);
-			} catch (SecurityException e) {
-				throw e;
-			}
+			manager.addNmeaListener(listener);
 			return listener;
 		}
 
 		static void unregister(LocationManager manager, Object listener) {
-			try {
-				manager.removeNmeaListener((android.location.GpsStatus.NmeaListener) listener);
-			} catch (SecurityException e) {
-				throw e;
-			}
+			manager.removeNmeaListener((android.location.GpsStatus.NmeaListener) listener);
 		}
 	}
 
@@ -68,20 +60,12 @@ final class NmeaListenerCompat {
 					callback.onNmeaMessage(nmea, timestamp);
 				}
 			};
-			try {
-				manager.addNmeaListener(listener);
-			} catch (SecurityException e) {
-				throw e;
-			}
+			manager.addNmeaListener(listener);
 			return listener;
 		}
 
 		static void unregister(LocationManager manager, Object listener) {
-			try {
-				manager.removeNmeaListener((android.location.OnNmeaMessageListener) listener);
-			} catch (SecurityException e) {
-				throw e;
-			}
+			manager.removeNmeaListener((android.location.OnNmeaMessageListener) listener);
 		}
 	}
 }

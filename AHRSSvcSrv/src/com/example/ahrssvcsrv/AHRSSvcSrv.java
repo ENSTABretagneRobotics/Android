@@ -111,7 +111,7 @@ public class AHRSSvcSrv extends Service {
 			Log.d(TAG, "Starting AHRSSvcSrv service");			
 			PendingIntent stopIntent = PendingIntent.getService(this, 0,
 					new Intent(this, AHRSSvcSrv.class).setAction("STOP"),
-					PendingIntent.FLAG_UPDATE_CURRENT);
+					ServiceNotificationCompat.stopIntentFlags());
 			Notification notification = ServiceNotificationCompat.create(this, "ahrs_service",
 					"AHRS server", "AHRSSvcSrv Service", "Click to stop", stopIntent);
 			startForeground(1, notification);
