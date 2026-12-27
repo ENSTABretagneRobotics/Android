@@ -38,6 +38,8 @@ When migrating applications to newer Android versions:
 - Avoid fixing unrelated limitations that were already acceptable
   in previous versions.
 
+Preserve compatibility with older Android versions whenever reasonably possible. Do not increase minSdkVersion solely because compileSdkVersion or targetSdkVersion is increased. Prefer standard Android framework APIs and runtime API-level checks over introducing additional dependencies. If maintaining legacy compatibility is impractical, explain the specific technical limitations and prefer shared source code with separate build configurations over maintaining independent application implementations.
+
 Maintain consistency between applications whenever relevant.
 
 Before introducing new implementation patterns, inspect similar
