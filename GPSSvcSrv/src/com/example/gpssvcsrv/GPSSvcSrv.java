@@ -13,8 +13,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 //import android.location.GpsStatus;
 import android.location.OnNmeaMessageListener;
 import android.location.Location;
@@ -86,6 +88,11 @@ public class GPSSvcSrv extends Service {
 		if (action == null) return START_NOT_STICKY;
 		Log.d(TAG, action);
 		if ((bStop)&&(action.equals("START"))) {
+			if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+				Log.e(TAG, "Precise location permission is required");
+				stopSelfResult(startId);
+				return START_NOT_STICKY;
+			}
 			Log.d(TAG, "Starting GPSSvcSrv service");			
 			String channel = "gps_service";
 			if (Build.VERSION.SDK_INT >= 26) {
@@ -218,6 +225,7 @@ public class GPSSvcSrv extends Service {
 	private void enableLocationSettings() {
 		Intent settingsIntent = new Intent(
 				Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+		settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 		startActivity(settingsIntent);
 	}
 
