@@ -9,17 +9,20 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 //import android.location.GpsStatus;
 import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.AsyncTask;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -29,8 +32,8 @@ import android.util.Log;
 public class GPSSvcSrv extends Service {
 	private final static String TAG = "GPSSvcSrv";
 	
-	protected boolean bStop = true;
-	protected boolean bNetworkTaskRunning = false;
+	protected volatile boolean bStop = true;
+	private Thread networkThread;
 
 	private NotificationManager nm;
 
@@ -71,6 +74,7 @@ public class GPSSvcSrv extends Service {
 
 	@Override
 	public void onDestroy() {
+		stopServer();
 		super.onDestroy();
 		
 		Log.d(TAG, "onDestroy()");
@@ -84,13 +88,24 @@ public class GPSSvcSrv extends Service {
 		if (action == null) return START_NOT_STICKY;
 		Log.d(TAG, action);
 		if ((bStop)&&(action.equals("START"))) {
+			if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+				Log.e(TAG, "Precise location permission is required");
+				stopSelf();
+				return START_NOT_STICKY;
+			}
 			Log.d(TAG, "Starting GPSSvcSrv service");			
-			Notification notification = new Notification(R.drawable.ic_launcher, "GPSSvcSrv service running",
-					System.currentTimeMillis());
-			notification.setLatestEventInfo(this, "GPSSvcSrv Service", "Click to stop",
-					PendingIntent.getService(this, 0, new Intent("STOP", null, this, this.getClass()), 0));
-			notification.flags |= Notification.FLAG_ONGOING_EVENT;
-			nm.notify(1, notification);	
+			String channel = "gps_service";
+			if (Build.VERSION.SDK_INT >= 26) {
+				nm.createNotificationChannel(new NotificationChannel(channel, "GPS server", NotificationManager.IMPORTANCE_LOW));
+			}
+			PendingIntent stopIntent = PendingIntent.getService(this, 0,
+					new Intent(this, GPSSvcSrv.class).setAction("STOP"),
+					PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+			Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+					? new Notification.Builder(this, channel) : new Notification.Builder(this);
+			Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
+					.setContentTitle("GPSSvcSrv Service").setContentText("Click to stop")
+					.setContentIntent(stopIntent).setOngoing(true).build();
 			startForeground(1, notification);
 
 			// Dim screen and prevent CPU sleep...
@@ -135,9 +150,11 @@ public class GPSSvcSrv extends Service {
 			
 			onNmeaMessageListener = new OnNmeaMessageListener() {
 				public void onNmeaMessage(String nmea, long timestamp) {
-					latestdata[dataindex] = nmea;
-					dataindex++;
-					dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
+					synchronized (latestdata) {
+						latestdata[dataindex] = nmea;
+						dataindex++;
+						dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
+					}
 					//Log.d(TAG, nmea);
 				}
 			};
@@ -170,31 +187,21 @@ public class GPSSvcSrv extends Service {
 
 			bStop = false;
 			
-			new NetworkTask().execute("");
+			networkThread = new Thread(new Runnable() {
+				@Override public void run() {
+					timeout = 5;
+					srvport = 4001;
+					LaunchSingleCliTCPSrv(srvport, null);
+				}
+			}, "GPSSvcSrv network");
+			networkThread.start();
 			
 			Log.d(TAG, "GPSSvcSrv service started");
 		} else if ((!bStop)&&(action.equals("STOP"))) {
 			// User clicked the notification. Need to stop the service.
 			Log.d(TAG, "Stopping GPSSvcSrv service");
 
-			// Should stop the NetworkTask.
-			bStop = true;
-			while (bNetworkTaskRunning)	{
-				try {
-					Thread.sleep(50);
-				} catch (InterruptedException e) {
-				}		
-			}
-			
-			locationManager.removeUpdates(locationListener);
-			locationManager.removeNmeaListener(onNmeaMessageListener);
-			//locationManager.removeNmeaListener(nmeaListener);
-			
-			pwl.release();
-			sdwl.release();
-			
-			nm.cancel(1);
-			stopForeground(true);
+			stopServer();
 
 			Log.d(TAG, "GPSSvcSrv service stopped");
 			stopSelf();
@@ -210,24 +217,28 @@ public class GPSSvcSrv extends Service {
 	private void enableLocationSettings() {
 		Intent settingsIntent = new Intent(
 				Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+		settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 		startActivity(settingsIntent);
 	}
 
-	class NetworkTask extends AsyncTask<String, Void, Integer> {
-
-		protected void onPreExecute(Integer param) {
-			bNetworkTaskRunning = true;
+	private void stopServer() {
+		if (bStop) return;
+		bStop = true;
+		if (networkThread != null) {
+			networkThread.interrupt();
+			try {
+				networkThread.join();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				Log.e(TAG, "Interrupted while stopping network thread", e);
+			}
+			networkThread = null;
 		}
-
-		protected Integer doInBackground(String... urls) {
-			timeout = 5;
-			srvport = 4001;					
-			return LaunchSingleCliTCPSrv(srvport, null);
-		}
-
-		protected void onPostExecute(Integer param) {	
-			bNetworkTaskRunning = false;
-		}
+		locationManager.removeUpdates(locationListener);
+		locationManager.removeNmeaListener(onNmeaMessageListener);
+		if (pwl != null && pwl.isHeld()) pwl.release();
+		if (sdwl != null && sdwl.isHeld()) sdwl.release();
+		stopForeground(true);
 	}
 
 	public static final int EXIT_SUCCESS = 0;
@@ -388,8 +399,11 @@ public class GPSSvcSrv extends Service {
 
 					s.setSoTimeout(DEFAULT_SOCK_TIMEOUT);
 
-					int j0 = dataindex;
-					tempdata = latestdata;
+					int j0;
+					synchronized (latestdata) {
+						j0 = dataindex;
+						System.arraycopy(latestdata, 0, tempdata, 0, MAX_NB_NMEA_SENTENCES);
+					}
 					for (int i = 0; i < MAX_NB_NMEA_SENTENCES; i++) {
 						int j = (j0+i)%MAX_NB_NMEA_SENTENCES;
 						if (tempdata[j].compareTo(previousdata[j]) != 0) {					

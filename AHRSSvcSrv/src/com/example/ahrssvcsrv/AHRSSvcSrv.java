@@ -11,6 +11,7 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
@@ -20,7 +21,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.os.AsyncTask;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
@@ -28,8 +29,8 @@ import android.util.Log;
 public class AHRSSvcSrv extends Service {
 	private final static String TAG = "AHRSSvcSrv";
 	
-	protected boolean bStop = true;
-	protected boolean bNetworkTaskRunning = false;
+	protected volatile boolean bStop = true;
+	private Thread networkThread;
 
 	private NotificationManager nm;
 
@@ -60,7 +61,7 @@ public class AHRSSvcSrv extends Service {
 	double accz;
 
 	String previousdata;
-	String latestdata;
+	volatile String latestdata;
 
 //	public AHRSSvcSrv() {
 //		super(TAG);
@@ -77,6 +78,7 @@ public class AHRSSvcSrv extends Service {
 
 	@Override
 	public void onDestroy() {
+		stopServer();
 		super.onDestroy();
 		
 		Log.d(TAG, "onDestroy()");
@@ -91,12 +93,18 @@ public class AHRSSvcSrv extends Service {
 		Log.d(TAG, action);
 		if ((bStop)&&(action.equals("START"))) {
 			Log.d(TAG, "Starting AHRSSvcSrv service");			
-			Notification notification = new Notification(R.drawable.ic_launcher, "AHRSSvcSrv service running",
-					System.currentTimeMillis());
-			notification.setLatestEventInfo(this, "AHRSSvcSrv Service", "Click to stop",
-					PendingIntent.getService(this, 0, new Intent("STOP", null, this, this.getClass()), 0));
-			notification.flags |= Notification.FLAG_ONGOING_EVENT;
-			nm.notify(1, notification);	
+			String channel = "ahrs_service";
+			if (Build.VERSION.SDK_INT >= 26) {
+				nm.createNotificationChannel(new NotificationChannel(channel, "AHRS server", NotificationManager.IMPORTANCE_LOW));
+			}
+			PendingIntent stopIntent = PendingIntent.getService(this, 0,
+					new Intent(this, AHRSSvcSrv.class).setAction("STOP"),
+					PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+			Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+					? new Notification.Builder(this, channel) : new Notification.Builder(this);
+			Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
+					.setContentTitle("AHRSSvcSrv Service").setContentText("Click to stop")
+					.setContentIntent(stopIntent).setOngoing(true).build();
 			startForeground(1, notification);
 
 			// Dim screen and prevent CPU sleep...
@@ -188,31 +196,21 @@ public class AHRSSvcSrv extends Service {
 
 			bStop = false;
 			
-			new NetworkTask().execute("");
+			networkThread = new Thread(new Runnable() {
+				@Override public void run() {
+					timeout = 5;
+					srvport = 4007;
+					LaunchSingleCliTCPSrv(srvport, null);
+				}
+			}, "AHRSSvcSrv network");
+			networkThread.start();
 			
 			Log.d(TAG, "AHRSSvcSrv service started");
 		} else if ((!bStop)&&(action.equals("STOP"))) {
 			// User clicked the notification. Need to stop the service.
 			Log.d(TAG, "Stopping AHRSSvcSrv service");
 
-			// Should stop the NetworkTask.
-			bStop = true;
-			while (bNetworkTaskRunning)	{
-				try {
-					Thread.sleep(50);
-				} catch (InterruptedException e) {
-				}		
-			}
-			
-			sensorManager.unregisterListener(accelerometerListener);
-			sensorManager.unregisterListener(gyroscopeListener);
-			sensorManager.unregisterListener(orientationListener);
-			
-			pwl.release();
-			sdwl.release();
-			
-			nm.cancel(1);
-			stopForeground(true);
+			stopServer();
 
 			Log.d(TAG, "AHRSSvcSrv service stopped");
 			stopSelf();
@@ -225,21 +223,25 @@ public class AHRSSvcSrv extends Service {
 		return null;
 	}
 
-	class NetworkTask extends AsyncTask<String, Void, Integer> {
-
-		protected void onPreExecute(Integer param) {
-			bNetworkTaskRunning = true;
+	private void stopServer() {
+		if (bStop) return;
+		bStop = true;
+		if (networkThread != null) {
+			networkThread.interrupt();
+			try {
+				networkThread.join();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				Log.e(TAG, "Interrupted while stopping network thread", e);
+			}
+			networkThread = null;
 		}
-
-		protected Integer doInBackground(String... urls) {
-			timeout = 5;
-			srvport = 4007;					
-			return LaunchSingleCliTCPSrv(srvport, null);
-		}
-
-		protected void onPostExecute(Integer param) {	
-			bNetworkTaskRunning = false;
-		}
+		sensorManager.unregisterListener(accelerometerListener);
+		sensorManager.unregisterListener(gyroscopeListener);
+		sensorManager.unregisterListener(orientationListener);
+		if (pwl != null && pwl.isHeld()) pwl.release();
+		if (sdwl != null && sdwl.isHeld()) sdwl.release();
+		stopForeground(true);
 	}
 
 	public double fmod_360(double theta) {
