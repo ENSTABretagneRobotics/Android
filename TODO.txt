@@ -1,7 +1,5 @@
 attention aux caractères de fin de ligne dans les fichiers de config!
 
-When targeting modern Android versions (Android 6.0 or higher?), the application itself must initiate the permission request rather than relying on installation-time approval...?
-
 NMEA marche pas sur ASUS Zenfone 8 (Android 12) : https://developer.android.com/reference/android/location/GpsStatus.NmeaListener deprecated, rajouter un bouton pour que l'utilisateur choisisse quel callback (default chosen automatically depending on Android version)...?
 
 notification.setLatestEventInfo() removed...
