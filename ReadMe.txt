@@ -11,5 +11,28 @@ _ GPSSMS : Send repeatedly SMS with GPS info. Using SMS Backup & Restore (see ht
 Some similar applications are also partially available for the HTC HD2 (Windows Mobile 6.5), see http://www.ensta-bretagne.fr/lebars/WindowsMobile65.zip .
 
 Installation :
-_ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose a branch and launch the .apk file (in the bin folder of each project). The current dev APKs for ASLogger, GPSSMS, GPSSvcSrv and AHRSSvcSrv declare Android 4.1 (API 16) as their minimum; this compatibility target does not imply testing on every Android version. Historical releases and branches remain available.
+_ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose a branch and launch the .apk file (in the bin folder of each project). Historical releases and branches remain available.
 _ If you do not have Internet on the smartphone, connect it on a USB port of your computer, copy the .apk downloaded from your computer on the smartphone (e.g. in the Downloads folder of your smartphone), and from the smartphone launch the .apk file.
+_ The ASLogger, GPSSMS, GPSSvcSrv and AHRSSvcSrv APKs declare API 7 as their minimum and target API 30. API 7 and API 8 are source-level compatibility targets; they do not imply that these devices have been tested. Android 4.1/API 16 and modern Android behavior should be tested separately.
+_ Grant location permissions when requested. Android 4.1/API 16 and older receive install-time permissions. Android 6/API 23 and newer receive runtime location/SMS permissions.
+_ ASLogger also needs storage permission on Android 6-10 and all-files access on Android 11 and newer. Android 10 and 11 storage compatibility is preserved; API 7 uses install-time external-storage permissions.
+
+ASLogger :
+_ Records GPS, NMEA and device orientation/accelerometer/gyroscope data in Downloads/log.txt and Downloads/nmea.txt. The original columns, units, timestamps and append behavior are preserved. nmea.txt is created lazily on the first NMEA sentence and deleted files are recreated.
+_ Leave the app in the foreground with the screen off for recording. Device power management can interrupt long sessions.
+
+GPSSMS :
+_ Sends repeated SMS after a destination, prefix and period are configured. The message format remains LAT/LON/ALT/SOG/COG/DATE/BAT. Automatic SMS can incur carrier charges. Automated tests do not send real SMS.
+_ On Android 2.1/API 7 and Android 2.2/API 8, battery level uses the historical sticky battery broadcast. GPS and NMEA use the legacy GpsStatus listener.
+
+GPSSvcSrv :
+_ Runs the existing foreground GPS service and serves raw NMEA on TCP port 4001 to one client at a time. Connect from a client on the same LAN.
+
+AHRSSvcSrv :
+_ Runs the existing foreground AHRS service and serves original Razor-compatible #YPR=yaw,pitch,roll lines on TCP port 4007 to one client at a time. Connect from a client on the same LAN.
+
+Build and signing :
+_ Install JDK 17 and Android SDK platform 35/build tools 35.0.0, set ANDROID_HOME, then run ./gradlew --no-daemon assembleRelease in each application directory.
+_ The build toolchain uses Gradle 8.9 and Android Gradle Plugin 8.7.3. The standalone release APKs are automatically signed with the Android debug key and are not debuggable. Releases signed with a different key cannot update an existing installation; uninstall the differently signed app before installation and preserve any required data.
+_ The branch APKs are in ASLogger/bin/ASLogger.apk, GPSSMS/bin/GPSSMS.apk, GPSSvcSrv/bin/GPSSvcSrv.apk and AHRSSvcSrv/bin/AHRSSvcSrv.apk.
+_ GitHub Actions builds all four applications in one matrix, including lint and APK manifest/signature/checksum checks. Android 15 emulator smoke tests remain application-specific.
