@@ -111,6 +111,20 @@ def disconnect(client):
     time.sleep(2)
 
 
+def wait_closed(client):
+    client.settimeout(0.5)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            if not client.recv(65536):
+                return
+        except ConnectionResetError:
+            return
+        except socket.timeout:
+            pass
+    raise AssertionError("TCP client remained open after service stop")
+
+
 def sentence(body):
     checksum = 0
     for char in body:
@@ -285,6 +299,7 @@ def test_shutdown(package, service, port, expected, inject):
             # ADB forwarding buffers data, so this does not prove a blocked write.
             time.sleep(2)
         stop(previous_exits)
+        wait_closed(client)
         client.close()
         print(service + " stopped with " + mode + " client", flush=True)
 
@@ -316,6 +331,7 @@ def test_shutdown(package, service, port, expected, inject):
     client = connect(port)
     receive(client, expected, inject)
     stop(count("Network thread exited"))
+    wait_closed(client)
     client.close()
     output = logs()
     assert "Address already in use" not in output, output
