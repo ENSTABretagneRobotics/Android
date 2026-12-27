@@ -11,13 +11,5 @@ _ GPSSMS : Send repeatedly SMS with GPS info. Using SMS Backup & Restore (see ht
 Some similar applications are also partially available for the HTC HD2 (Windows Mobile 6.5), see http://www.ensta-bretagne.fr/lebars/WindowsMobile65.zip .
 
 Installation :
-_ From the smartphone, go to this webpage and launch the .apk file (in the bin folder of each project of this webpage). 
+_ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose an Android version close to the one you have, and launch the .apk file (in the bin folder of each project of this webpage). 
 _ If you do not have Internet on the smartphone, connect it on a USB port of your computer, copy the .apk downloaded from your computer on the smartphone (e.g. in the Downloads folder of your smartphone), and from the smartphone launch the .apk file.
-
-Prerequisites (to be able to modify the code) : 
-_ See setup_android-sdk.pdf (and also http://www.ensta-bretagne.fr/lebars/)
-_ App-IOIO0400 (for projects using the IOIO board, see https://github.com/ytai/ioio/raw/master/release/software/App-IOIO0400.zip)
-_ android-ndk-r10e-windows-x86 (for projects using OpenCV)
-_ OpenCV-2.4.13-android-sdk (for projects using the camera, see https://docs.opencv.org/2.4/doc/tutorials/introduction/android_binary_package/android_dev_intro.html)
-
-Copy the projects in your Eclipse workspace and in Eclipse choose Import Existing projects into workspace.
