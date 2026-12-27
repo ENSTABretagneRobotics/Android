@@ -150,9 +150,11 @@ public class GPSSvcSrv extends Service {
 			
 			onNmeaMessageListener = new OnNmeaMessageListener() {
 				public void onNmeaMessage(String nmea, long timestamp) {
-					latestdata[dataindex] = nmea;
-					dataindex++;
-					dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
+					synchronized (latestdata) {
+						latestdata[dataindex] = nmea;
+						dataindex++;
+						dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
+					}
 					//Log.d(TAG, nmea);
 				}
 			};
@@ -404,8 +406,11 @@ public class GPSSvcSrv extends Service {
 
 					s.setSoTimeout(DEFAULT_SOCK_TIMEOUT);
 
-					int j0 = dataindex;
-					tempdata = latestdata;
+					int j0;
+					synchronized (latestdata) {
+						j0 = dataindex;
+						System.arraycopy(latestdata, 0, tempdata, 0, MAX_NB_NMEA_SENTENCES);
+					}
 					for (int i = 0; i < MAX_NB_NMEA_SENTENCES; i++) {
 						int j = (j0+i)%MAX_NB_NMEA_SENTENCES;
 						if (tempdata[j].compareTo(previousdata[j]) != 0) {					
