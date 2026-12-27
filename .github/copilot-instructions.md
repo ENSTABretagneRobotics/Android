@@ -91,6 +91,11 @@ automated validation, and downloadable artifacts.
 If workflow execution requires human authorization, identify
 the exact approval required.
 
+Avoid redundant GitHub Actions runs on pull requests. Restrict push
+triggers to permanent integration branches, while preserving
+pull_request triggers, relevant path filters, and manual workflow
+execution where appropriate.
+
 Do not create additional branches or pull requests merely to
 circumvent approval requirements.
 
