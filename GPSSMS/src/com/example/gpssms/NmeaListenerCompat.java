@@ -1,5 +1,6 @@
 package com.example.gpssms;
 
+import android.annotation.SuppressLint;
 import android.location.LocationManager;
 import android.os.Build;
 import android.annotation.TargetApi;
@@ -24,6 +25,7 @@ final class NmeaListenerCompat {
 		return new NmeaListenerCompat(locationManager, listener);
 	}
 
+	@SuppressLint("MissingPermission")
 	void unregister() {
 		if (Build.VERSION.SDK_INT >= 24) {
 			Api24.unregister(locationManager, listener);
@@ -33,6 +35,7 @@ final class NmeaListenerCompat {
 	}
 
 	private static final class Api16 {
+		@SuppressLint("MissingPermission")
 		static Object register(LocationManager manager, final Callback callback) {
 			android.location.GpsStatus.NmeaListener listener =
 					new android.location.GpsStatus.NmeaListener() {
@@ -45,6 +48,7 @@ final class NmeaListenerCompat {
 			return listener;
 		}
 
+		@SuppressLint("MissingPermission")
 		static void unregister(LocationManager manager, Object listener) {
 			manager.removeNmeaListener((android.location.GpsStatus.NmeaListener) listener);
 		}
@@ -52,6 +56,7 @@ final class NmeaListenerCompat {
 
 	@TargetApi(24)
 	private static final class Api24 {
+		@SuppressLint("MissingPermission")
 		static Object register(LocationManager manager, final Callback callback) {
 			android.location.OnNmeaMessageListener listener =
 					new android.location.OnNmeaMessageListener() {
@@ -64,6 +69,7 @@ final class NmeaListenerCompat {
 			return listener;
 		}
 
+		@SuppressLint("MissingPermission")
 		static void unregister(LocationManager manager, Object listener) {
 			manager.removeNmeaListener((android.location.OnNmeaMessageListener) listener);
 		}

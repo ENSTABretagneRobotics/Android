@@ -31,7 +31,7 @@ final class ServiceNotificationCompat {
 				PendingIntent contentIntent) {
 			Notification notification = new Notification(R.drawable.ic_launcher, text,
 					System.currentTimeMillis());
-			notification.setLatestEventInfo(context, title, text, contentIntent);
+			notification.contentIntent = contentIntent;
 			notification.flags |= Notification.FLAG_ONGOING_EVENT;
 			return notification;
 		}
