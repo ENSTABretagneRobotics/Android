@@ -3,6 +3,8 @@
 GPSSvcSrv serves the GPS receiver's original NMEA sentences to one TCP
 client at a time on port 4001. It listens on all interfaces. It forwards
 new sentences as received; it does not invent a position before a fix.
+Units, coordinates and timestamps remain those of the receiver's NMEA
+sentences.
 The existing slide control and notification stop action start and stop the
 service.
 

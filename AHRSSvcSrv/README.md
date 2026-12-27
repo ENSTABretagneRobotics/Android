@@ -5,7 +5,11 @@ to one TCP client at a time on port 4007. It listens on all interfaces.
 The existing Android orientation sensor, angle conversions, formatting,
 50 ms sending interval, slide control and notification stop action are
 retained. A device without the original orientation sensor may not provide
-orientation data.
+orientation data. Values are degrees with two decimal places and CRLF line
+endings: yaw is Android azimuth wrapped to [-180, 180), pitch is negative
+Android pitch, and roll is negative Android roll. These original
+approximations are not a full coordinate-system transformation, and the
+lines do not contain timestamps.
 
 ## Install and use
 

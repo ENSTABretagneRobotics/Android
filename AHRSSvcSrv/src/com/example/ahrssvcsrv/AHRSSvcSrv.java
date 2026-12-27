@@ -330,9 +330,9 @@ public class AHRSSvcSrv extends Service {
 				return EXIT_TIMEOUT;
 			}
 
-			sc = ssc.accept();
-			if (sc == null) return EXIT_TIMEOUT;
-			Socket s = sc.socket();
+			ServerSocket ss = ssc.socket();
+			Socket s = ss.accept();
+			sc = s.getChannel();
 
 			System.out.println("Accepted connection from "+s);
 		} catch (Exception e) {

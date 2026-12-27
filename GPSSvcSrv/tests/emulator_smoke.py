@@ -20,7 +20,7 @@ def wait_for(description, fn, timeout=60):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         result = fn()
-        if result:
+        if result is not None and result is not False:
             return result
         time.sleep(1)
     raise AssertionError("Timed out waiting for " + description)
