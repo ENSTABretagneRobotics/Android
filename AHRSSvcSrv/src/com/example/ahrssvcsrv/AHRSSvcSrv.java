@@ -62,7 +62,7 @@ public class AHRSSvcSrv extends Service {
 	double accz;
 
 	String previousdata;
-	String latestdata;
+	volatile String latestdata;
 
 //	public AHRSSvcSrv() {
 //		super(TAG);
