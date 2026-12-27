@@ -261,9 +261,9 @@ public class GPSSvcSrv extends Service {
 		}
 		if (networkThread != null) networkThread.interrupt();
 		if (client != null && client.isOpen()) {
-			try { client.socket().shutdownInput(); }
+			try { client.shutdownInput(); }
 			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client input", e); }
-			try { client.socket().shutdownOutput(); }
+			try { client.shutdownOutput(); }
 			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client output", e); }
 		}
 		try { if (client != null) client.close(); }
