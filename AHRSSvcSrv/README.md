@@ -28,7 +28,9 @@ not required.
 The existing foreground service and partial and screen-dim wake locks are
 retained for long-running operation. Android device power management can
 still restrict operation. Explicit stop or force-stop does not automatically
-restart the service.
+restart the service. On stop, the service closes the listening and client
+sockets and releases its listeners and wake locks without waiting on the UI
+thread. A requested restart waits for the previous network worker to exit.
 
 ## Build and signing
 
