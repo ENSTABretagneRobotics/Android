@@ -42,9 +42,9 @@ jobs:
       - name: Verify APK manifest, signature and checksum
         run: |
           APK=ASLogger/build/outputs/apk/release/ASLogger-release.apk
-          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "sdkVersion:'16'"
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "sdkVersion:'7'"
           $ANDROID_HOME/build-tools/35.0.0/aapt dump badging "$APK" | grep -F "targetSdkVersion:'30'"
-          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --min-sdk-version 16 --print-certs "$APK"
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --min-sdk-version 7 --print-certs "$APK"
           sha256sum "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
