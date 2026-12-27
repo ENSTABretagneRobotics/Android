@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 def adb(*args, check=True):
     return subprocess.run(["adb", *args], text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, check=check).stdout
+                          stderr=subprocess.STDOUT, check=check, timeout=15).stdout
 
 
 def wait_for(description, fn, timeout=60):
@@ -217,6 +217,68 @@ def test_ahrs():
     print("AHRS: sensor TCP, reconnection, screen-off, background and restart passed", flush=True)
 
 
+def test_shutdown(package, service, port, expected, inject):
+    adb("logcat", "-c")
+    start(package)
+
+    def logs():
+        return adb("logcat", "-d", "-s", service + ":D", "System.out:I", "*:S")
+
+    def count(text):
+        return logs().count(text)
+
+    def wait_listening(previous):
+        wait_for(service + " waiting for incoming client",
+                 lambda: count("Waiting for TCP client") > previous, timeout=10)
+
+    def stop(previous_exits):
+        started = time.monotonic()
+        slide(False)
+        wait_for(service + " stop and worker exit",
+                 lambda: stopped(package, service)
+                 and count("Network thread exited") > previous_exits, timeout=5)
+        elapsed = time.monotonic() - started
+        assert elapsed < 7, "slow stop: %.2fs" % elapsed
+        print(service + " stopped in %.2fs" % elapsed, flush=True)
+
+    wait_listening(0)
+    stop(0)
+
+    for mode in ("active", "nonreading"):
+        previous_waits = count("Waiting for TCP client")
+        previous_exits = count("Network thread exited")
+        slide(True)
+        wait_listening(previous_waits)
+        client = connect(port)
+        receive(client, expected, inject)
+        if mode == "nonreading":
+            # ADB forwarding buffers data, so this does not prove a blocked write.
+            time.sleep(2)
+        stop(previous_exits)
+        client.close()
+        print(service + " stopped with " + mode + " client", flush=True)
+
+    for cycle in range(3):
+        previous_waits = count("Waiting for TCP client")
+        previous_exits = count("Network thread exited")
+        slide(True)
+        wait_listening(previous_waits)
+        stop(previous_exits)
+        print(service + " rapid stop/start cycle " + str(cycle + 1), flush=True)
+
+    previous_waits = count("Waiting for TCP client")
+    slide(True)
+    wait_listening(previous_waits)
+    client = connect(port)
+    receive(client, expected, inject)
+    stop(count("Network thread exited"))
+    client.close()
+    output = logs()
+    assert "Address already in use" not in output, output
+    assert output.count("Network thread exited") == output.count(service + " service started"), output
+    print(service + ": all workers exited; restart and TCP data passed", flush=True)
+
+
 def main(gps_apk, ahrs_apk):
     print("Android", adb("shell", "getprop", "ro.build.version.release").strip(), flush=True)
     for apk in (gps_apk, ahrs_apk):
@@ -228,7 +290,15 @@ def main(gps_apk, ahrs_apk):
     failures = []
     for name, package, test in (
             ("GPS", "com.example.gpssvcsrv", test_gps),
-            ("AHRS", "com.example.ahrssvcsrv", test_ahrs)):
+            ("AHRS", "com.example.ahrssvcsrv", test_ahrs),
+            ("GPS shutdown", "com.example.gpssvcsrv",
+             lambda: test_shutdown("com.example.gpssvcsrv", "GPSSvcSrv", 4001,
+                                   sentence("GPGGA,123519,4822.800,N,00429.400,W,1,08,0.9,12.0,M,0.0,M,,").encode(),
+                                   lambda: inject_gps(-4.49, 48.38, sentence("GPGGA,123519,4822.800,N,00429.400,W,1,08,0.9,12.0,M,0.0,M,,")))),
+            ("AHRS shutdown", "com.example.ahrssvcsrv",
+             lambda: test_shutdown("com.example.ahrssvcsrv", "AHRSSvcSrv", 4007,
+                                   b"#YPR=30.00,-20.00,-10.00\r\n",
+                                   lambda: inject_orientation("30:20:10")))):
         try:
             test()
         except Exception:

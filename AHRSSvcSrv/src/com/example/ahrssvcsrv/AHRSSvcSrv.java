@@ -22,6 +22,7 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
@@ -30,7 +31,19 @@ public class AHRSSvcSrv extends Service {
 	private final static String TAG = "AHRSSvcSrv";
 	
 	protected volatile boolean bStop = true;
-	private Thread networkThread;
+	// Service callbacks run on the main thread; retain the worker across service instances.
+	private static Thread networkThread;
+	private final Handler handler = new Handler();
+	private final Object socketLock = new Object();
+	private boolean destroyed;
+	private int lastStartId;
+	private final Runnable retryStart = new Runnable() {
+		@Override public void run() {
+			if (!destroyed) {
+				onStartCommand(new Intent(AHRSSvcSrv.this, AHRSSvcSrv.class).setAction("START"), 0, lastStartId);
+			}
+		}
+	};
 
 	private NotificationManager nm;
 
@@ -78,6 +91,8 @@ public class AHRSSvcSrv extends Service {
 
 	@Override
 	public void onDestroy() {
+		destroyed = true;
+		handler.removeCallbacks(retryStart);
 		stopServer();
 		super.onDestroy();
 		
@@ -90,8 +105,15 @@ public class AHRSSvcSrv extends Service {
 		if (intent == null) return START_NOT_STICKY;
 		String action = intent.getAction();
 		if (action == null) return START_NOT_STICKY;
+		lastStartId = startId;
 		Log.d(TAG, action);
 		if ((bStop)&&(action.equals("START"))) {
+			handler.removeCallbacks(retryStart);
+			if (networkThread != null && networkThread.isAlive()) {
+				handler.postDelayed(retryStart, 25);
+				return START_NOT_STICKY;
+			}
+			networkThread = null;
 			Log.d(TAG, "Starting AHRSSvcSrv service");			
 			String channel = "ahrs_service";
 			if (Build.VERSION.SDK_INT >= 26) {
@@ -194,19 +216,26 @@ public class AHRSSvcSrv extends Service {
 			sensorManager.registerListener(accelerometerListener, accelerometer,
 					SensorManager.SENSOR_DELAY_NORMAL);
 
-			bStop = false;
+			synchronized (socketLock) {
+				bStop = false;
+			}
 			
 			networkThread = new Thread(new Runnable() {
 				@Override public void run() {
 					timeout = 5;
 					srvport = 4007;
-					LaunchSingleCliTCPSrv(srvport, null);
+					try {
+						LaunchSingleCliTCPSrv(srvport, null);
+					} finally {
+						Log.d(TAG, "Network thread exited");
+					}
 				}
 			}, "AHRSSvcSrv network");
 			networkThread.start();
 			
 			Log.d(TAG, "AHRSSvcSrv service started");
-		} else if ((!bStop)&&(action.equals("STOP"))) {
+		} else if (action.equals("STOP")) {
+			handler.removeCallbacks(retryStart);
 			// User clicked the notification. Need to stop the service.
 			Log.d(TAG, "Stopping AHRSSvcSrv service");
 
@@ -224,18 +253,19 @@ public class AHRSSvcSrv extends Service {
 	}
 
 	private void stopServer() {
-		if (bStop) return;
-		bStop = true;
-		if (networkThread != null) {
-			networkThread.interrupt();
-			try {
-				networkThread.join();
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				Log.e(TAG, "Interrupted while stopping network thread", e);
-			}
-			networkThread = null;
+		ServerSocketChannel server;
+		SocketChannel client;
+		synchronized (socketLock) {
+			if (bStop) return;
+			bStop = true;
+			server = ssc;
+			client = sc;
 		}
+		if (networkThread != null) networkThread.interrupt();
+		try { if (client != null) client.close(); }
+		catch (java.io.IOException e) { Log.e(TAG, "Error closing client socket", e); }
+		try { if (server != null) server.close(); }
+		catch (java.io.IOException e) { Log.e(TAG, "Error closing server socket", e); }
 		sensorManager.unregisterListener(accelerometerListener);
 		sensorManager.unregisterListener(gyroscopeListener);
 		sensorManager.unregisterListener(orientationListener);
@@ -263,7 +293,14 @@ public class AHRSSvcSrv extends Service {
 	public int inittcpsrv(String address, int port, int maxnbcli, int timeout) {
 
 		try {
-			ssc = ServerSocketChannel.open();						
+			ServerSocketChannel server = ServerSocketChannel.open();
+			synchronized (socketLock) {
+				if (bStop) {
+					server.close();
+					return EXIT_FAILURE;
+				}
+				ssc = server;
+			}
 			ServerSocket ss = ssc.socket();
 			ss.setSoTimeout(timeout); // Would be only for accept...?
 			InetSocketAddress isa = new InetSocketAddress(address, port);
@@ -316,6 +353,7 @@ public class AHRSSvcSrv extends Service {
 			ssc.configureBlocking(false);
 			ssc.register(selector, SelectionKey.OP_ACCEPT);
 
+			Log.d(TAG, "Waiting for TCP client");
 			if (timeout != 0) {
 				num = selector.select(timeout);
 			}
@@ -332,7 +370,14 @@ public class AHRSSvcSrv extends Service {
 
 			ServerSocket ss = ssc.socket();
 			Socket s = ss.accept();
-			sc = s.getChannel();
+			SocketChannel client = s.getChannel();
+			synchronized (socketLock) {
+				if (bStop) {
+					s.close();
+					return EXIT_FAILURE;
+				}
+				sc = client;
+			}
 
 			System.out.println("Accepted connection from "+s);
 		} catch (Exception e) {
