@@ -10,14 +10,11 @@ _ GPSSMS : Send repeatedly SMS with GPS info. Using SMS Backup & Restore (see ht
 
 Some similar applications are also partially available for the HTC HD2 (Windows Mobile 6.5), see http://www.ensta-bretagne.fr/lebars/WindowsMobile65.zip .
 
+Usage : 
+_ Some apps such as ASLogger and possibly GPSSMS and others might require to disable auto screen rotation, stay on the foreground and leave the screen on to work properly.
+
 Installation :
-_ From the smartphone, go to this webpage and launch the .apk file (in the bin folder of each project of this webpage). 
+_ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose an Android version close to the one you have, and launch the .apk file (in the bin folder of each project of this webpage). 
 _ If you do not have Internet on the smartphone, connect it on a USB port of your computer, copy the .apk downloaded from your computer on the smartphone (e.g. in the Downloads folder of your smartphone), and from the smartphone launch the .apk file.
-
-Prerequisites (to be able to modify the code) : 
-_ See setup_android-sdk.pdf (and also http://www.ensta-bretagne.fr/lebars/)
-_ App-IOIO0400 (for projects using the IOIO board, see https://github.com/ytai/ioio/raw/master/release/software/App-IOIO0400.zip)
-_ android-ndk-r10e-windows-x86 (for projects using OpenCV)
-_ OpenCV-2.4.13-android-sdk (for projects using the camera, see https://docs.opencv.org/2.4/doc/tutorials/introduction/android_binary_package/android_dev_intro.html)
-
-Copy the projects in your Eclipse workspace and in Eclipse choose Import Existing projects into workspace.
+_ You might need to uninstall manually any previous versions of the apps.
+_ You might need for each app installation to disable "Play Protect", ensure "Unknown Sources"/"Install unknown apps" is disabled for the "Files" app, launch the .apk from it, let the installation process ask to enable "Unknown Sources"/"Install unknown apps", wait for the installation to succeed, then disable back "Unknown Sources"/"Install unknown apps" for Files app, and enable back "Play Protect"...
