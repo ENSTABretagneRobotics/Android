@@ -107,6 +107,19 @@ merely to obtain successful builds or tests.
 Distinguish application failures from limitations of the testing
 environment.
 
+Before finalizing a task, independently review the complete diff
+against the original requirements.
+
+Identify and revert unnecessary changes. Verify that existing
+behavior is preserved wherever possible.
+
+Investigate and correct build and test failures autonomously.
+
+Do not consider a successful build sufficient evidence of
+correct runtime behavior.
+
+Clearly report any requirements that could not be verified.
+
 # GitHub Actions verification
 
 When using GitHub Actions to build or test changes, monitor the
