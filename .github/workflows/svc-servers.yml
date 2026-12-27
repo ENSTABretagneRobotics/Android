@@ -42,6 +42,8 @@ jobs:
           name: ${{ matrix.app }}-release-apk
           path: ${{ matrix.app }}/build/outputs/apk/release/${{ matrix.app }}-release.apk
           if-no-files-found: error
+      - name: Verify APK signature
+        run: $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs ${{ matrix.app }}/build/outputs/apk/release/${{ matrix.app }}-release.apk
 
   emulator:
     needs: apk

@@ -323,9 +323,9 @@ public class GPSSvcSrv extends Service {
 				return EXIT_TIMEOUT;
 			}
 
-			ServerSocket ss = ssc.socket();
-			Socket s = ss.accept();
-			sc = s.getChannel();
+			sc = ssc.accept();
+			if (sc == null) return EXIT_TIMEOUT;
+			Socket s = sc.socket();
 
 			System.out.println("Accepted connection from "+s);
 		} catch (Exception e) {
