@@ -6,18 +6,22 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-//import android.location.GpsStatus;
 import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.PowerManager;
@@ -29,6 +33,11 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
 
+	private static final int REQUEST_PERMISSIONS = 1;
+	private boolean recordingStarted;
+	private boolean requestingPermissions;
+	private boolean storageDialogVisible;
+	private boolean permissionDenied;
 	private boolean writeErrorReported;
 
 	private PowerManager powerManager;
@@ -36,7 +45,6 @@ public class MainActivity extends Activity {
 	private PowerManager.WakeLock pwl;
 
 	private LocationManager locationManager;
-	//private GpsStatus.NmeaListener nmeaListener;
 	private OnNmeaMessageListener onNmeaMessageListener;
 	private LocationListener locationListener;
 	private SensorManager sensorManager;
@@ -128,6 +136,72 @@ public class MainActivity extends Activity {
 
 		nmeaTextView = (TextView) findViewById(R.id.nmeaTextView);
 
+		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		ensurePermissionsAndStart();
+	}
+
+	private void ensurePermissionsAndStart() {
+		if (recordingStarted || requestingPermissions || storageDialogVisible || permissionDenied) return;
+		boolean locationGranted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+		boolean storageGranted = Build.VERSION.SDK_INT >= 30
+				|| checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+		if (!locationGranted || !storageGranted) {
+			requestingPermissions = true;
+			requestPermissions(Build.VERSION.SDK_INT >= 30
+					? new String[] { Manifest.permission.ACCESS_FINE_LOCATION }
+					: new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.WRITE_EXTERNAL_STORAGE },
+					REQUEST_PERMISSIONS);
+			return;
+		}
+		if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+			storageDialogVisible = true;
+			new AlertDialog.Builder(this)
+					.setMessage("Allow access to all files so ASLogger can append log.txt and nmea.txt in Downloads.")
+					.setPositiveButton("Continue", (dialog, which) -> {
+						storageDialogVisible = false;
+						startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+								Uri.parse("package:" + getPackageName())));
+					})
+					.setNegativeButton("Close", (dialog, which) -> finish())
+					.setCancelable(false).show();
+			return;
+		}
+		startRecording();
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode != REQUEST_PERMISSIONS) return;
+		requestingPermissions = false;
+		if (grantResults.length == 0) {
+			permissionDenied = true;
+		}
+		for (int result : grantResults) {
+			if (result != PackageManager.PERMISSION_GRANTED) permissionDenied = true;
+		}
+		if (permissionDenied) {
+			new AlertDialog.Builder(this)
+					.setMessage("Location and storage permissions are required to record to Downloads.")
+					.setPositiveButton("App settings", (dialog, which) -> {
+						startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+								Uri.parse("package:" + getPackageName())));
+						finish();
+					})
+					.setNegativeButton("Close", (dialog, which) -> finish())
+					.setCancelable(false).show();
+			return;
+		}
+		ensurePermissionsAndStart();
+	}
+
+	private void startRecording() {
+		recordingStarted = true;
 		// Set up file header.
 
 		// Get the directory for the user's public download directory.
@@ -136,41 +210,8 @@ public class MainActivity extends Activity {
 						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
 				"log.txt");
 		appendLine(file, "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
-		 
-		// Get the Location Manager.
-		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
-		/*nmeaListener = new GpsStatus.NmeaListener() {
-			public void onNmeaReceived(long timestamp, String nmea) {
-
-				// Specific NMEA raw data file.
-
-				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
-				PrintWriter out = null;
-				try {
-					out = new PrintWriter(new BufferedWriter(new FileWriter(
-							file, true)));
-					out.println(nmea);
-				} catch (Exception e) {
-
-				} finally {
-					if (out != null) {
-						out.close();
-					}
-				}
-				nmeaTextView.setText(nmea);
-			}
-		};
-
-		// Register the NMEA listener.
-		locationManager.addNmeaListener(nmeaListener);*/
-		
 		onNmeaMessageListener = new OnNmeaMessageListener() {
 			public void onNmeaMessage(String nmea, long timestamp) {
 
@@ -187,9 +228,8 @@ public class MainActivity extends Activity {
 		};
 
 		// Register the NMEA listener.
-		//locationManager.addNmeaListener(Context.getMainExecutor(), onNmeaMessageListener);
 		locationManager.addNmeaListener(onNmeaMessageListener);
-		
+
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
 			public void onLocationChanged(Location location) {
@@ -299,22 +339,27 @@ public class MainActivity extends Activity {
 
 		sensorManager.registerListener(accelerometerListener, accelerometer,
 				SensorManager.SENSOR_DELAY_NORMAL);
+
+		if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+			enableLocationSettings();
+		}
 	}
 
 	@Override
 	public void onDestroy() {
 		super.onDestroy(); // Always call the superclass method first.
 
-		sensorManager.unregisterListener(accelerometerListener);
-		sensorManager.unregisterListener(gyroscopeListener);
-		sensorManager.unregisterListener(orientationListener);
-		locationManager.removeUpdates(locationListener);
-		locationManager.removeNmeaListener(onNmeaMessageListener);
-		//locationManager.removeNmeaListener(nmeaListener);
+		if (sensorManager != null) {
+			sensorManager.unregisterListener(accelerometerListener);
+			sensorManager.unregisterListener(gyroscopeListener);
+			sensorManager.unregisterListener(orientationListener);
+		}
+		if (locationListener != null) locationManager.removeUpdates(locationListener);
+		if (onNmeaMessageListener != null) locationManager.removeNmeaListener(onNmeaMessageListener);
 		pwl.release();
 		sdwl.release();
 	}
-	
+
 	@Override
 	public boolean onCreateOptionsMenu(Menu menu) {
 		// Inflate the menu; this adds items to the action bar if it is present.
@@ -330,9 +375,7 @@ public class MainActivity extends Activity {
 		// so this is where we should make sure that GPS is enabled.
 
 		// Check if GPS is enabled.
-		boolean gpsEnabled = locationManager
-				.isProviderEnabled(LocationManager.GPS_PROVIDER);
-		if (!gpsEnabled) {
+		if (recordingStarted && !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
 			// Allow the user to enable manually GPS.
 			enableLocationSettings();
 		}
