@@ -227,9 +227,30 @@ def test_shutdown(package, service, port, expected, inject):
     def count(text):
         return logs().count(text)
 
+    def worker_threads():
+        pid = adb("shell", "pidof", package, check=False).strip()
+        if not pid:
+            return []
+        assert pid.isdecimal(), "unexpected PID: " + pid
+        result = subprocess.run(
+            ["adb", "shell",
+             "for f in /proc/%s/task/*/comm; do cat \"$f\" || exit 1; done" % pid],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
+        if result.returncode != 0:
+            print(service + ": thread inspection unavailable: " + result.stdout.strip(), flush=True)
+            return None
+        return [name for name in result.stdout.splitlines()
+                if name.startswith(service + " net")]
+
+    inspect_threads = False
+
     def wait_listening(previous):
         wait_for(service + " waiting for incoming client",
                  lambda: count("Waiting for TCP client") > previous, timeout=10)
+        if inspect_threads:
+            threads = worker_threads()
+            assert threads is not None and len(threads) == 1, \
+                "expected exactly one network thread: %r" % threads
 
     def stop(previous_exits):
         started = time.monotonic()
@@ -237,11 +258,20 @@ def test_shutdown(package, service, port, expected, inject):
         wait_for(service + " stop and worker exit",
                  lambda: stopped(package, service)
                  and count("Network thread exited") > previous_exits, timeout=5)
+        if inspect_threads:
+            wait_for(service + " worker thread termination",
+                     lambda: worker_threads() == [], timeout=5)
+            print(service + ": no network thread remains", flush=True)
         elapsed = time.monotonic() - started
         assert elapsed < 7, "slow stop: %.2fs" % elapsed
         print(service + " stopped in %.2fs" % elapsed, flush=True)
 
     wait_listening(0)
+    threads = worker_threads()
+    assert threads is None or len(threads) <= 1, "multiple network threads: %r" % threads
+    inspect_threads = threads is not None and len(threads) == 1
+    print(service + ": live worker thread inspection " +
+          ("available" if inspect_threads else "unavailable"), flush=True)
     stop(0)
 
     for mode in ("active", "nonreading"):
@@ -290,7 +320,7 @@ def test_shutdown(package, service, port, expected, inject):
     output = logs()
     assert "Address already in use" not in output, output
     assert output.count("Network thread exited") == output.count(service + " service started"), output
-    print(service + ": all workers exited; restart and TCP data passed", flush=True)
+    print(service + ": worker exit logs, restart and TCP data passed", flush=True)
 
 
 def main(gps_apk, ahrs_apk):
