@@ -11,13 +11,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
-//import android.location.GpsStatus;
-import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.PowerManager;
@@ -38,8 +36,7 @@ public class MainActivity extends Activity {
 	private PowerManager.WakeLock pwl;
 
 	private LocationManager locationManager;
-	//private GpsStatus.NmeaListener nmeaListener;
-	private OnNmeaMessageListener onNmeaMessageListener;
+	private NmeaListenerCompat onNmeaMessageListener;
 	private LocationListener locationListener;
 
 	double latitude;
@@ -101,11 +98,12 @@ public class MainActivity extends Activity {
 		
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
-		onNmeaMessageListener = new OnNmeaMessageListener() {
+		onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
+				new NmeaListenerCompat.Callback() {
 			public void onNmeaMessage(String nmea, long timestamp) {
 				nmeaTextView.setText(nmea);
 			}
-		};
+		});
 
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
@@ -145,16 +143,16 @@ public class MainActivity extends Activity {
 	}
 
 	private boolean hasLocationPermission() {
-		return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+		return PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION);
 	}
 
 	private boolean hasSmsPermission() {
-		return checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED;
+		return PermissionCompat.hasPermission(this, Manifest.permission.SEND_SMS);
 	}
 
 	private void ensurePermissionsAndStart() {
 		if (!hasLocationPermission() || !hasSmsPermission()) {
-			requestPermissions(new String[] {
+			PermissionCompat.requestPermissions(this, new String[] {
 					Manifest.permission.ACCESS_FINE_LOCATION,
 					Manifest.permission.SEND_SMS
 			}, REQUEST_PERMISSIONS);
@@ -264,7 +262,7 @@ public class MainActivity extends Activity {
 
 		if (locationUpdatesRegistered) {
 			locationManager.removeUpdates(locationListener);
-			locationManager.removeNmeaListener(onNmeaMessageListener);
+			onNmeaMessageListener.unregister();
 		}
 		pwl.release();
 		sdwl.release();
@@ -346,7 +344,8 @@ public class MainActivity extends Activity {
 		} catch (Exception e) {
 			try {
 				BatteryManager batteryManager = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
-				level = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+				if (Build.VERSION.SDK_INT < 21) return -1;
+				level = BatteryCompat.getCapacity(batteryManager);
 				scale = 1;
 			} catch (Exception e2) {
 				return -1;

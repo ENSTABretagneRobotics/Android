@@ -9,20 +9,15 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 //import android.location.GpsStatus;
-import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -48,15 +43,12 @@ public class GPSSvcSrv extends Service {
 		}
 	};
 
-	private NotificationManager nm;
-
 	private PowerManager powerManager;
 	private PowerManager.WakeLock sdwl;
 	private PowerManager.WakeLock pwl;
 	
 	private LocationManager locationManager;
-	//private GpsStatus.NmeaListener nmeaListener;
-	private OnNmeaMessageListener onNmeaMessageListener;
+	private NmeaListenerCompat onNmeaMessageListener;
 	private LocationListener locationListener;
 
 	long utcMilliTime;
@@ -97,7 +89,6 @@ public class GPSSvcSrv extends Service {
 
 	@Override
 	public int onStartCommand(Intent intent, int flags, int startId) {
-		nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
 		if (intent == null) return START_NOT_STICKY;
 		String action = intent.getAction();
 		if (action == null) return START_NOT_STICKY;
@@ -110,24 +101,17 @@ public class GPSSvcSrv extends Service {
 				return START_NOT_STICKY;
 			}
 			networkThread = null;
-			if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+			if (!PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)) {
 				Log.e(TAG, "Precise location permission is required");
 				stopSelfResult(startId);
 				return START_NOT_STICKY;
 			}
 			Log.d(TAG, "Starting GPSSvcSrv service");			
-			String channel = "gps_service";
-			if (Build.VERSION.SDK_INT >= 26) {
-				nm.createNotificationChannel(new NotificationChannel(channel, "GPS server", NotificationManager.IMPORTANCE_LOW));
-			}
 			PendingIntent stopIntent = PendingIntent.getService(this, 0,
 					new Intent(this, GPSSvcSrv.class).setAction("STOP"),
-					PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-			Notification.Builder builder = Build.VERSION.SDK_INT >= 26
-					? new Notification.Builder(this, channel) : new Notification.Builder(this);
-			Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
-					.setContentTitle("GPSSvcSrv Service").setContentText("Click to stop")
-					.setContentIntent(stopIntent).setOngoing(true).build();
+					PendingIntent.FLAG_UPDATE_CURRENT);
+			Notification notification = ServiceNotificationCompat.create(this, "gps_service",
+					"GPS server", "GPSSvcSrv Service", "Click to stop", stopIntent);
 			startForeground(1, notification);
 
 			// Dim screen and prevent CPU sleep...
@@ -156,21 +140,8 @@ public class GPSSvcSrv extends Service {
 				enableLocationSettings();
 			}
 
-			// Define a listener that responds to NMEA updates. NMEA is the
-			// low-level GPS protocol.
-			/*nmeaListener = new GpsStatus.NmeaListener() {
-				public void onNmeaReceived(long timestamp, String nmea) {
-					latestdata[dataindex] = nmea;
-					dataindex++;
-					dataindex = (dataindex%MAX_NB_NMEA_SENTENCES);
-					//Log.d(TAG, nmea);
-				}
-			};
-
-			// Register the NMEA listener.
-			locationManager.addNmeaListener(nmeaListener);*/
-			
-			onNmeaMessageListener = new OnNmeaMessageListener() {
+			onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
+					new NmeaListenerCompat.Callback() {
 				public void onNmeaMessage(String nmea, long timestamp) {
 					synchronized (latestdata) {
 						latestdata[dataindex] = nmea;
@@ -179,11 +150,7 @@ public class GPSSvcSrv extends Service {
 					}
 					//Log.d(TAG, nmea);
 				}
-			};
-
-			// Register the NMEA listener.
-			//locationManager.addNmeaListener(Context.getMainExecutor(), onNmeaMessageListener);
-			locationManager.addNmeaListener(onNmeaMessageListener);
+			});
 			
 
 			// Define a listener that responds to location updates.
@@ -261,9 +228,9 @@ public class GPSSvcSrv extends Service {
 		}
 		if (networkThread != null) networkThread.interrupt();
 		if (client != null && client.isOpen()) {
-			try { client.shutdownInput(); }
+			try { client.socket().shutdownInput(); }
 			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client input", e); }
-			try { client.shutdownOutput(); }
+			try { client.socket().shutdownOutput(); }
 			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client output", e); }
 		}
 		try { if (client != null) client.close(); }
@@ -271,7 +238,7 @@ public class GPSSvcSrv extends Service {
 		try { if (server != null) server.close(); }
 		catch (java.io.IOException e) { Log.e(TAG, "Error closing server socket", e); }
 		locationManager.removeUpdates(locationListener);
-		locationManager.removeNmeaListener(onNmeaMessageListener);
+		onNmeaMessageListener.unregister();
 		if (pwl != null && pwl.isHeld()) pwl.release();
 		if (sdwl != null && sdwl.isHeld()) sdwl.release();
 		stopForeground(true);
