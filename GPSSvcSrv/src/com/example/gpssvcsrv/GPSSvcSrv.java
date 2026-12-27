@@ -9,6 +9,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
@@ -20,6 +21,7 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.AsyncTask;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -85,12 +87,18 @@ public class GPSSvcSrv extends Service {
 		Log.d(TAG, action);
 		if ((bStop)&&(action.equals("START"))) {
 			Log.d(TAG, "Starting GPSSvcSrv service");			
-			Notification notification = new Notification(R.drawable.ic_launcher, "GPSSvcSrv service running",
-					System.currentTimeMillis());
-			notification.setLatestEventInfo(this, "GPSSvcSrv Service", "Click to stop",
-					PendingIntent.getService(this, 0, new Intent("STOP", null, this, this.getClass()), 0));
-			notification.flags |= Notification.FLAG_ONGOING_EVENT;
-			nm.notify(1, notification);	
+			String channel = "gps_service";
+			if (Build.VERSION.SDK_INT >= 26) {
+				nm.createNotificationChannel(new NotificationChannel(channel, "GPS server", NotificationManager.IMPORTANCE_LOW));
+			}
+			PendingIntent stopIntent = PendingIntent.getService(this, 0,
+					new Intent(this, GPSSvcSrv.class).setAction("STOP"),
+					PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+			Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+					? new Notification.Builder(this, channel) : new Notification.Builder(this);
+			Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
+					.setContentTitle("GPSSvcSrv Service").setContentText("Click to stop")
+					.setContentIntent(stopIntent).setOngoing(true).build();
 			startForeground(1, notification);
 
 			// Dim screen and prevent CPU sleep...
