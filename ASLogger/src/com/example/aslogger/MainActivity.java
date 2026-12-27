@@ -22,7 +22,6 @@ import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
@@ -203,10 +202,7 @@ public class MainActivity extends Activity {
 		// Set up file header.
 
 		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
+		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
 		appendLine(file, "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
@@ -217,10 +213,7 @@ public class MainActivity extends Activity {
 				// Specific NMEA raw data file.
 
 				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
+				File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "nmea.txt");
 				appendLine(file, nmea);
 				nmeaTextView.setText(nmea);
 			}
@@ -389,10 +382,7 @@ public class MainActivity extends Activity {
 
 	private void saveToFile() {
 		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
+		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
 		appendLine(file, systemNanoTime + ";" + utcMilliTime + ";" + latitude
 				+ ";" + longitude + ";" + altitude + ";" + speed + ";"
 				+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"

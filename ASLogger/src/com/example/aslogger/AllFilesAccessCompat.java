@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.Settings;
+import java.io.File;
 
 final class AllFilesAccessCompat {
 	static boolean isGranted(Context context) {
@@ -18,6 +19,19 @@ final class AllFilesAccessCompat {
 			throw new IllegalStateException("All-files access is unavailable before API 30");
 		}
 		return Api30.createSettingsIntent(context);
+	}
+
+	static File getDownloadsDirectory() {
+		return Build.VERSION.SDK_INT >= 8
+				? Api8.getDownloadsDirectory()
+				: new File(Environment.getExternalStorageDirectory(), "Download");
+	}
+
+	@TargetApi(8)
+	private static final class Api8 {
+		static File getDownloadsDirectory() {
+			return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+		}
 	}
 
 	@TargetApi(30)

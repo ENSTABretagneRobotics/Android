@@ -43,7 +43,7 @@ final class ServiceNotificationCompat {
 				PendingIntent contentIntent) {
 			return new Notification.Builder(context).setSmallIcon(R.drawable.ic_launcher)
 					.setContentTitle(title).setContentText(text).setContentIntent(contentIntent)
-					.setOngoing(true).build();
+					.setOngoing(true).getNotification();
 		}
 	}
 
