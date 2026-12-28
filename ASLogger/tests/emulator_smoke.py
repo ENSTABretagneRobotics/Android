@@ -84,10 +84,9 @@ def main(apk):
     wait_for("first location", lambda: any(
         abs(row[2] - 48.38) < 0.001 and abs(row[3] + 4.49) < 0.001
         for row in rows(read_file(LOG))))
-    wait_for("Downloads directory recreation", lambda: "exists" in adb(
-        "shell", "sh", "-c",
-        "if [ -d /sdcard/Download ]; then echo exists; fi",
-        check=False))
+    wait_for("Downloads directory recreation", lambda: adb(
+        "shell", "ls", "-d", "/sdcard/Download", check=False).strip()
+        == "/sdcard/Download")
     first = read_file(LOG)
     assert "systemNanoTime (in ns);utcMilliTime (in ms);" in first
     assert any(row[1] > 0 for row in rows(first)), "GPS UTC timestamp missing"
