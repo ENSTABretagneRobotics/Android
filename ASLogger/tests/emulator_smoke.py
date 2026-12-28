@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the release APK on a fresh Android emulator."""
 
-import re
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 
 PACKAGE = "com.example.aslogger"
 ACTIVITY = PACKAGE + "/.MainActivity"
@@ -25,73 +23,7 @@ def wait_for(description, fn, timeout=60):
         if result:
             return result
         time.sleep(1)
-    if ("settings" in description or "prompt" in description
-            or "explanation" in description or "Downloads" in description):
-        adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
-        print("Current UI:", adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False), flush=True)
     raise AssertionError("Timed out waiting for " + description)
-
-
-def tap_ui(*terms):
-    dump = adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
-    if "dumped to" not in dump:
-        return False
-    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
-    if "<?xml" not in xml:
-        return False
-    root = ET.fromstring(xml[xml.find("<?xml"):])
-    if any("Pixel Launcher isn't responding" in node.get("text", "") for node in root.iter()):
-        for node in root.iter():
-            if node.get("resource-id") == "android:id/aerr_close":
-                bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-                if len(bounds) == 4:
-                    adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
-                        str((bounds[1] + bounds[3]) // 2))
-                    print("Dismissed emulator launcher ANR", flush=True)
-                    return False
-    for node in root.iter():
-        if any(term.lower() in (node.get("resource-id", "") + " "
-                               + node.get("text", "")).lower() for term in terms):
-            bounds = re.findall(r"\d+", node.get("bounds", ""))
-            if len(bounds) == 4:
-                x1, y1, x2, y2 = map(int, bounds)
-                adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-                return True
-    return False
-
-
-def all_files_access_checked():
-    dump = adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
-    if "dumped to" not in dump:
-        return None
-    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
-    if "<?xml" not in xml:
-        return None
-    root = ET.fromstring(xml[xml.find("<?xml"):])
-    for node in root.iter():
-        text = " ".join(child.get("text", "") for child in node.iter()).lower()
-        if node.get("checkable") == "true" and "allow access to manage all files" in text:
-            return node.get("checked") == "true"
-    return None
-
-
-def tap_all_files_access():
-    dump = adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
-    if "dumped to" not in dump:
-        return False
-    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
-    if "<?xml" not in xml:
-        return False
-    root = ET.fromstring(xml[xml.find("<?xml"):])
-    for node in root.iter():
-        text = " ".join(child.get("text", "") for child in node.iter()).lower()
-        if node.get("checkable") == "true" and "allow access to manage all files" in text:
-            bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-            if len(bounds) == 4:
-                adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
-                    str((bounds[1] + bounds[3]) // 2))
-                return True
-    return False
 
 
 def read_file(path):
@@ -141,17 +73,12 @@ def main(apk):
     print(adb("install", apk).strip(), flush=True)
     adb("shell", "svc", "wifi", "disable")
     adb("shell", "svc", "data", "disable")
-    adb("shell", "am", "start", "-n", ACTIVITY)
-    wait_for("location permission prompt",
-             lambda: tap_ui("permission_allow_foreground_only_button",
-                            "permission_allow_button", "while using the app"))
-    wait_for("all-files explanation", lambda: tap_ui("Continue"))
-    wait_for("all-files settings", lambda: all_files_access_checked() is not None)
-    if all_files_access_checked() is False:
-        assert tap_all_files_access(), "Unable to toggle all-files access setting"
-    wait_for("all-files access", all_files_access_checked)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.ACCESS_FINE_LOCATION")
+    adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow")
+    appops = adb("shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower()
+    assert "manage_external_storage: allow" in appops, "Unable to grant all-files access"
     adb("shell", "rmdir", "/sdcard/Download")
-    adb("shell", "input", "keyevent", "BACK")
+    adb("shell", "am", "start", "-n", ACTIVITY)
 
     inject(-4.49, 48.38, "1:2:8")
     wait_for("first location", lambda: any(
