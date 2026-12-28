@@ -25,7 +25,8 @@ def wait_for(description, fn, timeout=60):
         if result:
             return result
         time.sleep(1)
-    if "settings" in description or "prompt" in description or "explanation" in description:
+    if ("settings" in description or "prompt" in description
+            or "explanation" in description or "Downloads" in description):
         adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
         print("Current UI:", adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False), flush=True)
     raise AssertionError("Timed out waiting for " + description)
@@ -117,14 +118,14 @@ def main(apk):
         "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower())
     adb("shell", "rmdir", "/sdcard/Download")
     adb("shell", "input", "keyevent", "BACK")
-    wait_for("Downloads directory recreation", lambda: "exists" in adb(
-        "shell", "sh", "-c", "test -d /sdcard/Download && echo exists",
-        check=False))
 
     inject(-4.49, 48.38, "1:2:8")
     wait_for("first location", lambda: any(
         abs(row[2] - 48.38) < 0.001 and abs(row[3] + 4.49) < 0.001
         for row in rows(read_file(LOG))))
+    wait_for("Downloads directory recreation", lambda: "exists" in adb(
+        "shell", "sh", "-c", "test -d /sdcard/Download && echo exists",
+        check=False))
     first = read_file(LOG)
     assert "systemNanoTime (in ns);utcMilliTime (in ms);" in first
     assert any(row[1] > 0 for row in rows(first)), "GPS UTC timestamp missing"
