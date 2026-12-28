@@ -60,6 +60,40 @@ def tap_ui(*terms):
     return False
 
 
+def all_files_access_checked():
+    dump = adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
+    if "dumped to" not in dump:
+        return None
+    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
+    if "<?xml" not in xml:
+        return None
+    root = ET.fromstring(xml[xml.find("<?xml"):])
+    for node in root.iter():
+        text = " ".join(child.get("text", "") for child in node.iter()).lower()
+        if node.get("checkable") == "true" and "allow access to manage all files" in text:
+            return node.get("checked") == "true"
+    return None
+
+
+def tap_all_files_access():
+    dump = adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
+    if "dumped to" not in dump:
+        return False
+    xml = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
+    if "<?xml" not in xml:
+        return False
+    root = ET.fromstring(xml[xml.find("<?xml"):])
+    for node in root.iter():
+        text = " ".join(child.get("text", "") for child in node.iter()).lower()
+        if node.get("checkable") == "true" and "allow access to manage all files" in text:
+            bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+            if len(bounds) == 4:
+                adb("shell", "input", "tap", str((bounds[0] + bounds[2]) // 2),
+                    str((bounds[1] + bounds[3]) // 2))
+                return True
+    return False
+
+
 def read_file(path):
     result = subprocess.run(["adb", "exec-out", "cat", path], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL)
@@ -112,10 +146,10 @@ def main(apk):
              lambda: tap_ui("permission_allow_foreground_only_button",
                             "permission_allow_button", "while using the app"))
     wait_for("all-files explanation", lambda: tap_ui("Continue"))
-    wait_for("all-files settings", lambda: tap_ui("switch_widget",
-                                                  "Allow access to manage all files"))
-    wait_for("all-files access", lambda: "allow" in adb(
-        "shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower())
+    wait_for("all-files settings", lambda: all_files_access_checked() is not None)
+    if all_files_access_checked() is False:
+        assert tap_all_files_access(), "Unable to toggle all-files access setting"
+    wait_for("all-files access", all_files_access_checked)
     adb("shell", "rmdir", "/sdcard/Download")
     adb("shell", "input", "keyevent", "BACK")
 
