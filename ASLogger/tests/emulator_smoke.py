@@ -124,7 +124,8 @@ def main(apk):
         abs(row[2] - 48.38) < 0.001 and abs(row[3] + 4.49) < 0.001
         for row in rows(read_file(LOG))))
     wait_for("Downloads directory recreation", lambda: "exists" in adb(
-        "shell", "sh", "-c", "test -d /sdcard/Download && echo exists",
+        "shell", "sh", "-c",
+        "if [ -d /sdcard/Download ]; then echo exists; fi",
         check=False))
     first = read_file(LOG)
     assert "systemNanoTime (in ns);utcMilliTime (in ms);" in first
