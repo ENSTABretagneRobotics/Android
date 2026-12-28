@@ -130,6 +130,10 @@ jobs:
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
           echo "reason=$REASON" >> "$GITHUB_OUTPUT"
           if [ "$RUN" = "false" ]; then
+            if [ "${{ needs.build.result }}" = "success" ]; then
+              echo "::error title=Missing APK artifact::${REASON}"
+              exit 1
+            fi
             echo "::warning title=Emulator test skipped::${REASON}"
           fi
       - uses: android-actions/setup-android@v3
