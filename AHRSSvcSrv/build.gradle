@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId 'com.example.ahrssvcsrv'
-        minSdk 24
+        minSdk 7
         targetSdk 30
         versionCode 1
         versionName '1.0'

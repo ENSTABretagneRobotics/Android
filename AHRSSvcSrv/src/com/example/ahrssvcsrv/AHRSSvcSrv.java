@@ -11,8 +11,6 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -21,7 +19,6 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -44,8 +41,6 @@ public class AHRSSvcSrv extends Service {
 			}
 		}
 	};
-
-	private NotificationManager nm;
 
 	private PowerManager powerManager;
 	private PowerManager.WakeLock sdwl;
@@ -101,7 +96,6 @@ public class AHRSSvcSrv extends Service {
 
 	@Override
 	public int onStartCommand(Intent intent, int flags, int startId) {
-		nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
 		if (intent == null) return START_NOT_STICKY;
 		String action = intent.getAction();
 		if (action == null) return START_NOT_STICKY;
@@ -115,18 +109,11 @@ public class AHRSSvcSrv extends Service {
 			}
 			networkThread = null;
 			Log.d(TAG, "Starting AHRSSvcSrv service");			
-			String channel = "ahrs_service";
-			if (Build.VERSION.SDK_INT >= 26) {
-				nm.createNotificationChannel(new NotificationChannel(channel, "AHRS server", NotificationManager.IMPORTANCE_LOW));
-			}
 			PendingIntent stopIntent = PendingIntent.getService(this, 0,
 					new Intent(this, AHRSSvcSrv.class).setAction("STOP"),
-					PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-			Notification.Builder builder = Build.VERSION.SDK_INT >= 26
-					? new Notification.Builder(this, channel) : new Notification.Builder(this);
-			Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
-					.setContentTitle("AHRSSvcSrv Service").setContentText("Click to stop")
-					.setContentIntent(stopIntent).setOngoing(true).build();
+					ServiceNotificationCompat.stopIntentFlags());
+			Notification notification = ServiceNotificationCompat.create(this, "ahrs_service",
+					"AHRS server", "AHRSSvcSrv Service", "Click to stop", stopIntent);
 			startForeground(1, notification);
 
 			// Dim screen and prevent CPU sleep...
@@ -263,9 +250,9 @@ public class AHRSSvcSrv extends Service {
 		}
 		if (networkThread != null) networkThread.interrupt();
 		if (client != null && client.isOpen()) {
-			try { client.shutdownInput(); }
+			try { client.socket().shutdownInput(); }
 			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client input", e); }
-			try { client.shutdownOutput(); }
+			try { client.socket().shutdownOutput(); }
 			catch (java.io.IOException e) { if (client.isOpen()) Log.w(TAG, "Error shutting down client output", e); }
 		}
 		try { if (client != null) client.close(); }

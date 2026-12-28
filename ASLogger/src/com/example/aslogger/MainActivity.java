@@ -16,14 +16,12 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.util.Log;
@@ -45,7 +43,7 @@ public class MainActivity extends Activity {
 	private PowerManager.WakeLock pwl;
 
 	private LocationManager locationManager;
-	private OnNmeaMessageListener onNmeaMessageListener;
+	private NmeaListenerCompat onNmeaMessageListener;
 	private LocationListener locationListener;
 	private SensorManager sensorManager;
 	private Sensor orientation;
@@ -147,25 +145,24 @@ public class MainActivity extends Activity {
 
 	private void ensurePermissionsAndStart() {
 		if (recordingStarted || requestingPermissions || storageDialogVisible || permissionDenied) return;
-		boolean locationGranted = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+		boolean locationGranted = PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION);
 		boolean storageGranted = Build.VERSION.SDK_INT >= 30
-				|| checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+				|| PermissionCompat.hasPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
 		if (!locationGranted || !storageGranted) {
 			requestingPermissions = true;
-			requestPermissions(Build.VERSION.SDK_INT >= 30
+			PermissionCompat.requestPermissions(this, Build.VERSION.SDK_INT >= 30
 					? new String[] { Manifest.permission.ACCESS_FINE_LOCATION }
 					: new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.WRITE_EXTERNAL_STORAGE },
 					REQUEST_PERMISSIONS);
 			return;
 		}
-		if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+		if (Build.VERSION.SDK_INT >= 30 && !AllFilesAccessCompat.isGranted(this)) {
 			storageDialogVisible = true;
 			new AlertDialog.Builder(this)
 					.setMessage("Allow access to all files so ASLogger can append log.txt and nmea.txt in Downloads.")
 					.setPositiveButton("Continue", (dialog, which) -> {
 						storageDialogVisible = false;
-						startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-								Uri.parse("package:" + getPackageName())));
+						startActivity(AllFilesAccessCompat.createSettingsIntent(this));
 					})
 					.setNegativeButton("Close", (dialog, which) -> finish())
 					.setCancelable(false).show();
@@ -205,30 +202,25 @@ public class MainActivity extends Activity {
 		// Set up file header.
 
 		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
+		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
 		appendLine(file, "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
-		onNmeaMessageListener = new OnNmeaMessageListener() {
+		onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
+				new NmeaListenerCompat.Callback() {
 			public void onNmeaMessage(String nmea, long timestamp) {
 
 				// Specific NMEA raw data file.
 
 				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
+				File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "nmea.txt");
 				appendLine(file, nmea);
 				nmeaTextView.setText(nmea);
 			}
-		};
-
-		// Register the NMEA listener.
-		locationManager.addNmeaListener(onNmeaMessageListener);
+		});
+		if (!onNmeaMessageListener.isRegistered()) {
+			Log.w("ASLogger", "Unable to register NMEA listener");
+		}
 
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
@@ -264,8 +256,13 @@ public class MainActivity extends Activity {
 
 		// Register the listener with the Location Manager to receive location
 		// updates from GPS.
-		locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
-				0, locationListener);
+		try {
+			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
+					0, locationListener);
+		} catch (SecurityException e) {
+			Log.e("ASLogger", "Location permission was revoked while starting GPS updates", e);
+			Toast.makeText(this, "Cannot access GPS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+		}
 
 		// For 2.2 : TYPE_ORIENTATION (but deprecated and probably replaced by
 		// TYPE_ROTATION_VECTOR), TYPE_GYROSCOPE declared but not fully
@@ -355,7 +352,7 @@ public class MainActivity extends Activity {
 			sensorManager.unregisterListener(orientationListener);
 		}
 		if (locationListener != null) locationManager.removeUpdates(locationListener);
-		if (onNmeaMessageListener != null) locationManager.removeNmeaListener(onNmeaMessageListener);
+		if (onNmeaMessageListener != null) onNmeaMessageListener.unregister();
 		pwl.release();
 		sdwl.release();
 	}
@@ -388,10 +385,7 @@ public class MainActivity extends Activity {
 
 	private void saveToFile() {
 		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
+		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
 		appendLine(file, systemNanoTime + ";" + utcMilliTime + ";" + latitude
 				+ ";" + longitude + ";" + altitude + ";" + speed + ";"
 				+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
@@ -400,7 +394,13 @@ public class MainActivity extends Activity {
 	}
 
 	private void appendLine(File file, String line) {
-		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file, true)))) {
+		PrintWriter out = null;
+		try {
+			File parent = file.getParentFile();
+			if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
+				throw new IOException("Unable to create " + parent);
+			}
+			out = new PrintWriter(new BufferedWriter(new FileWriter(file, true)));
 			out.println(line);
 			if (out.checkError()) throw new IOException("Unable to write " + file);
 		} catch (IOException | SecurityException e) {
@@ -409,6 +409,8 @@ public class MainActivity extends Activity {
 				Log.e("ASLogger", "Unable to write " + file, e);
 				Toast.makeText(this, "Cannot write to Downloads: " + e.getMessage(), Toast.LENGTH_LONG).show();
 			}
+		} finally {
+			if (out != null) out.close();
 		}
 	}
 

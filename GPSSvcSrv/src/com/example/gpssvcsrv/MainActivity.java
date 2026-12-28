@@ -3,7 +3,6 @@ package com.example.gpssvcsrv;
 import android.app.Activity;
 import android.Manifest;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Menu;
@@ -31,8 +30,8 @@ public class MainActivity extends Activity {
 	}
 
 	private void startGpsService() {
-		if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-			requestPermissions(new String[] { Manifest.permission.ACCESS_FINE_LOCATION,
+		if (!PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)) {
+			PermissionCompat.requestPermissions(this, new String[] { Manifest.permission.ACCESS_FINE_LOCATION,
 					Manifest.permission.ACCESS_COARSE_LOCATION }, LOCATION_PERMISSION);
 			return;
 		}
@@ -45,7 +44,7 @@ public class MainActivity extends Activity {
 	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 		if (requestCode == LOCATION_PERMISSION &&
-				checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+				PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)) {
 			startGpsService();
 		} else if (requestCode == LOCATION_PERMISSION) {
 			android.widget.Toast.makeText(this, "Precise location permission is required for GPS", android.widget.Toast.LENGTH_LONG).show();
