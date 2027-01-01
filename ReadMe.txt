@@ -18,3 +18,6 @@ _ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/br
 _ If you do not have Internet on the smartphone, connect it on a USB port of your computer, copy the .apk downloaded from your computer on the smartphone (e.g. in the Downloads folder of your smartphone), and from the smartphone launch the .apk file.
 _ You might need to uninstall manually any previous versions of the apps.
 _ You might need for each app installation to disable "Play Protect", ensure "Unknown Sources"/"Install unknown apps" is disabled for the "Files" app, launch the .apk from it, let the installation process ask to enable "Unknown Sources"/"Install unknown apps", wait for the installation to succeed, then disable back "Unknown Sources"/"Install unknown apps" for Files app, and enable back "Play Protect"...
+
+Developer build information :
+_ Install JDK 17 and Android SDK platform 35/build tools 35.0.0, set ANDROID_HOME, then run ./gradlew --no-daemon assembleRelease in an application directory. Gradle 8.9 and Android Gradle Plugin 8.7.3 are used.
