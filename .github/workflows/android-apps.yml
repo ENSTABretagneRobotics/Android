@@ -39,7 +39,9 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Test GPSSMS battery acquisition
         if: ${{ matrix.app == 'GPSSMS' }}
-        run: python3 GPSSMS/tests/battery_level_test.py
+        run: |
+          python3 GPSSMS/tests/battery_level_test.py
+          python3 GPSSMS/tests/sms_battery_failure_test.py
       - name: Build signed release APK
         working-directory: ${{ matrix.app }}
         run: ./gradlew --no-daemon lintRelease assembleRelease
