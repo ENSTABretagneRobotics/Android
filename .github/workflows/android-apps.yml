@@ -2,7 +2,7 @@ name: Android applications
 
 on:
   push:
-    branches: [dev]
+    branches: [master, dev]
     paths:
       - 'ASLogger/**'
       - 'GPSSMS/**'
