@@ -3,36 +3,47 @@ package com.example.aslogger;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.io.PrintWriter;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-//import android.location.GpsStatus;
-import android.location.OnNmeaMessageListener;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Menu;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
+
+	private static final int REQUEST_PERMISSIONS = 1;
+	private boolean recordingStarted;
+	private boolean requestingPermissions;
+	private boolean storageDialogVisible;
+	private boolean permissionDenied;
+	private boolean writeErrorReported;
 
 	private PowerManager powerManager;
 	private PowerManager.WakeLock sdwl;
 	private PowerManager.WakeLock pwl;
 
 	private LocationManager locationManager;
-	//private GpsStatus.NmeaListener nmeaListener;
-	private OnNmeaMessageListener onNmeaMessageListener;
+	private NmeaListenerCompat onNmeaMessageListener;
 	private LocationListener locationListener;
 	private SensorManager sensorManager;
 	private Sensor orientation;
@@ -123,90 +134,94 @@ public class MainActivity extends Activity {
 
 		nmeaTextView = (TextView) findViewById(R.id.nmeaTextView);
 
+		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+	}
+
+	@Override
+	protected void onResume() {
+		super.onResume();
+		ensurePermissionsAndStart();
+	}
+
+	private void ensurePermissionsAndStart() {
+		if (recordingStarted || requestingPermissions || storageDialogVisible || permissionDenied) return;
+		boolean locationGranted = PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION);
+		boolean storageGranted = Build.VERSION.SDK_INT >= 30
+				|| PermissionCompat.hasPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
+		if (!locationGranted || !storageGranted) {
+			requestingPermissions = true;
+			PermissionCompat.requestPermissions(this, Build.VERSION.SDK_INT >= 30
+					? new String[] { Manifest.permission.ACCESS_FINE_LOCATION }
+					: new String[] { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.WRITE_EXTERNAL_STORAGE },
+					REQUEST_PERMISSIONS);
+			return;
+		}
+		if (Build.VERSION.SDK_INT >= 30 && !AllFilesAccessCompat.isGranted(this)) {
+			storageDialogVisible = true;
+			new AlertDialog.Builder(this)
+					.setMessage("Allow access to all files so ASLogger can append log.txt and nmea.txt in Downloads.")
+					.setPositiveButton("Continue", (dialog, which) -> {
+						storageDialogVisible = false;
+						startActivity(AllFilesAccessCompat.createSettingsIntent(this));
+					})
+					.setNegativeButton("Close", (dialog, which) -> finish())
+					.setCancelable(false).show();
+			return;
+		}
+		startRecording();
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode != REQUEST_PERMISSIONS) return;
+		requestingPermissions = false;
+		if (grantResults.length == 0) {
+			permissionDenied = true;
+		}
+		for (int result : grantResults) {
+			if (result != PackageManager.PERMISSION_GRANTED) permissionDenied = true;
+		}
+		if (permissionDenied) {
+			new AlertDialog.Builder(this)
+					.setMessage("Location and storage permissions are required to record to Downloads.")
+					.setPositiveButton("App settings", (dialog, which) -> {
+						startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+								Uri.parse("package:" + getPackageName())));
+						finish();
+					})
+					.setNegativeButton("Close", (dialog, which) -> finish())
+					.setCancelable(false).show();
+			return;
+		}
+		ensurePermissionsAndStart();
+	}
+
+	private void startRecording() {
+		recordingStarted = true;
 		// Set up file header.
 
 		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
-		PrintWriter out = null;
-		try {
-			out = new PrintWriter(
-					new BufferedWriter(new FileWriter(file, true)));
-			out.println("systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
-		} catch (Exception e) {
-
-		} finally {
-			if (out != null) {
-				out.close();
-			}
-		}
-		 
-		// Get the Location Manager.
-		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-
+		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
+		appendLine(file, "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
 		// Define a listener that responds to NMEA updates. NMEA is the
 		// low-level GPS protocol.
-		/*nmeaListener = new GpsStatus.NmeaListener() {
-			public void onNmeaReceived(long timestamp, String nmea) {
-
-				// Specific NMEA raw data file.
-
-				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
-				PrintWriter out = null;
-				try {
-					out = new PrintWriter(new BufferedWriter(new FileWriter(
-							file, true)));
-					out.println(nmea);
-				} catch (Exception e) {
-
-				} finally {
-					if (out != null) {
-						out.close();
-					}
-				}
-				nmeaTextView.setText(nmea);
-			}
-		};
-
-		// Register the NMEA listener.
-		locationManager.addNmeaListener(nmeaListener);*/
-		
-		onNmeaMessageListener = new OnNmeaMessageListener() {
+		onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
+				new NmeaListenerCompat.Callback() {
 			public void onNmeaMessage(String nmea, long timestamp) {
 
 				// Specific NMEA raw data file.
 
 				// Get the directory for the user's public download directory.
-				File file = new File(
-						Environment
-								.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-						"nmea.txt");
-				PrintWriter out = null;
-				try {
-					out = new PrintWriter(new BufferedWriter(new FileWriter(
-							file, true)));
-					out.println(nmea);
-				} catch (Exception e) {
-
-				} finally {
-					if (out != null) {
-						out.close();
-					}
-				}
+				File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "nmea.txt");
+				appendLine(file, nmea);
 				nmeaTextView.setText(nmea);
 			}
-		};
+		});
+		if (!onNmeaMessageListener.isRegistered()) {
+			Log.w("ASLogger", "Unable to register NMEA listener");
+		}
 
-		// Register the NMEA listener.
-		//locationManager.addNmeaListener(Context.getMainExecutor(), onNmeaMessageListener);
-		locationManager.addNmeaListener(onNmeaMessageListener);
-		
 		// Define a listener that responds to location updates.
 		locationListener = new LocationListener() {
 			public void onLocationChanged(Location location) {
@@ -241,8 +256,13 @@ public class MainActivity extends Activity {
 
 		// Register the listener with the Location Manager to receive location
 		// updates from GPS.
-		locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
-				0, locationListener);
+		try {
+			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
+					0, locationListener);
+		} catch (SecurityException e) {
+			Log.e("ASLogger", "Location permission was revoked while starting GPS updates", e);
+			Toast.makeText(this, "Cannot access GPS: " + e.getMessage(), Toast.LENGTH_LONG).show();
+		}
 
 		// For 2.2 : TYPE_ORIENTATION (but deprecated and probably replaced by
 		// TYPE_ROTATION_VECTOR), TYPE_GYROSCOPE declared but not fully
@@ -316,22 +336,27 @@ public class MainActivity extends Activity {
 
 		sensorManager.registerListener(accelerometerListener, accelerometer,
 				SensorManager.SENSOR_DELAY_NORMAL);
+
+		if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+			enableLocationSettings();
+		}
 	}
 
 	@Override
 	public void onDestroy() {
 		super.onDestroy(); // Always call the superclass method first.
 
-		sensorManager.unregisterListener(accelerometerListener);
-		sensorManager.unregisterListener(gyroscopeListener);
-		sensorManager.unregisterListener(orientationListener);
-		locationManager.removeUpdates(locationListener);
-		locationManager.removeNmeaListener(onNmeaMessageListener);
-		//locationManager.removeNmeaListener(nmeaListener);
+		if (sensorManager != null) {
+			sensorManager.unregisterListener(accelerometerListener);
+			sensorManager.unregisterListener(gyroscopeListener);
+			sensorManager.unregisterListener(orientationListener);
+		}
+		if (locationListener != null) locationManager.removeUpdates(locationListener);
+		if (onNmeaMessageListener != null) onNmeaMessageListener.unregister();
 		pwl.release();
 		sdwl.release();
 	}
-	
+
 	@Override
 	public boolean onCreateOptionsMenu(Menu menu) {
 		// Inflate the menu; this adds items to the action bar if it is present.
@@ -347,9 +372,7 @@ public class MainActivity extends Activity {
 		// so this is where we should make sure that GPS is enabled.
 
 		// Check if GPS is enabled.
-		boolean gpsEnabled = locationManager
-				.isProviderEnabled(LocationManager.GPS_PROVIDER);
-		if (!gpsEnabled) {
+		if (recordingStarted && !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
 			// Allow the user to enable manually GPS.
 			enableLocationSettings();
 		}
@@ -362,25 +385,32 @@ public class MainActivity extends Activity {
 
 	private void saveToFile() {
 		// Get the directory for the user's public download directory.
-		File file = new File(
-				Environment
-						.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-				"log.txt");
+		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
+		appendLine(file, systemNanoTime + ";" + utcMilliTime + ";" + latitude
+				+ ";" + longitude + ";" + altitude + ";" + speed + ";"
+				+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
+				+ gyrx + ";" + gyry + ";" + gyrz + ";" + accx + ";" + accy
+				+ ";" + accz + ";");
+	}
+
+	private void appendLine(File file, String line) {
 		PrintWriter out = null;
 		try {
-			out = new PrintWriter(
-					new BufferedWriter(new FileWriter(file, true)));
-			out.println(systemNanoTime + ";" + utcMilliTime + ";" + latitude
-					+ ";" + longitude + ";" + altitude + ";" + speed + ";"
-					+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
-					+ gyrx + ";" + gyry + ";" + gyrz + ";" + accx + ";" + accy
-					+ ";" + accz + ";");
-		} catch (Exception e) {
-
-		} finally {
-			if (out != null) {
-				out.close();
+			File parent = file.getParentFile();
+			if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
+				throw new IOException("Unable to create " + parent);
 			}
+			out = new PrintWriter(new BufferedWriter(new FileWriter(file, true)));
+			out.println(line);
+			if (out.checkError()) throw new IOException("Unable to write " + file);
+		} catch (IOException | SecurityException e) {
+			if (!writeErrorReported) {
+				writeErrorReported = true;
+				Log.e("ASLogger", "Unable to write " + file, e);
+				Toast.makeText(this, "Cannot write to Downloads: " + e.getMessage(), Toast.LENGTH_LONG).show();
+			}
+		} finally {
+			if (out != null) out.close();
 		}
 	}
 
