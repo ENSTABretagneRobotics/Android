@@ -1,6 +1,7 @@
 package com.example.gpssvcsrv;
 
 import android.app.Activity;
+import android.Manifest;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
@@ -10,6 +11,7 @@ import android.widget.SeekBar;
 public class MainActivity extends Activity {
 
 	private final static String TAG = "GPSSvcSrv MainActivity";
+	private static final int LOCATION_PERMISSION = 1;
 
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -18,15 +20,35 @@ public class MainActivity extends Activity {
 
 		Log.d(TAG, "onCreate()");
 
-		Intent i = new Intent(MainActivity.this, GPSSvcSrv.class);
-		i.setAction("START");
-		startService(i);
+		startGpsService();
 
 		SeekBar seekBar1 = (SeekBar) findViewById(R.id.seekBar1);
 		seekBar1.setProgress(50);
 		seekBar1.setOnSeekBarChangeListener(new SlideToStartStop(this));
 
 		//finish();
+	}
+
+	private void startGpsService() {
+		if (!PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)) {
+			PermissionCompat.requestPermissions(this, new String[] { Manifest.permission.ACCESS_FINE_LOCATION,
+					Manifest.permission.ACCESS_COARSE_LOCATION }, LOCATION_PERMISSION);
+			return;
+		}
+		Intent i = new Intent(this, GPSSvcSrv.class);
+		i.setAction("START");
+		startService(i);
+	}
+
+	@Override
+	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+		if (requestCode == LOCATION_PERMISSION &&
+				PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)) {
+			startGpsService();
+		} else if (requestCode == LOCATION_PERMISSION) {
+			android.widget.Toast.makeText(this, "Precise location permission is required for GPS", android.widget.Toast.LENGTH_LONG).show();
+		}
 	}
 
 	@Override
@@ -59,9 +81,7 @@ public class MainActivity extends Activity {
 				i.setAction("STOP");
 				startService(i);
 			} else if (seekBar.getProgress() > 95) {
-				Intent i = new Intent(MainActivity.this, GPSSvcSrv.class);
-				i.setAction("START");
-				startService(i);
+				startGpsService();
 			}			
 			curProgress = 50;
 			seekBar.setProgress(curProgress);			
