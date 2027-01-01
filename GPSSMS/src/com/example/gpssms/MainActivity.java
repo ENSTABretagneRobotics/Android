@@ -10,11 +10,9 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.PowerManager;
@@ -350,19 +348,6 @@ public class MainActivity extends Activity {
 	}
 
 	public int getBatteryLevel() {
-		int level = -1;
-		int scale = -1;
-		try {
-			Intent batteryIntent = registerReceiver(null, new IntentFilter(
-					Intent.ACTION_BATTERY_CHANGED));
-			level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-			scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-		} catch (Exception e) {
-			return -1;
-		}
-		if ((level < 0) || (scale <= 0)) {
-			return -1;
-		}
-		return (int) (level * 100.0 / (double) scale);
+		return BatteryLevel.get(this);
 	}
 }
