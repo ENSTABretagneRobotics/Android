@@ -289,13 +289,7 @@ public class MainActivity extends Activity {
 			level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
 			scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
 		} catch (Exception e) {
-			try {
-				BatteryManager batteryManager = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
-				level = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-				scale = 1;
-			} catch (Exception e2) {
-				return -1;
-			}
+			return -1;
 		}
 		if ((level < 0) || (scale <= 0)) {
 			return -1;
