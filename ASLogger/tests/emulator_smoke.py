@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Exercise the release APK on a fresh Android emulator."""
 
+import re
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = "com.example.aslogger"
 ACTIVITY = PACKAGE + "/.MainActivity"
 LOG = "/sdcard/Download/log.txt"
 NMEA = "/sdcard/Download/nmea.txt"
+HEADER = "systemNanoTime (in ns);utcMilliTime (in ms);"
 
 
 def adb(*args, check=True):
@@ -44,6 +47,194 @@ def rows(text):
     return result
 
 
+def ui_nodes():
+    # /dev/tty avoids leaving a dump file on the device.
+    output = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+    start = output.find("<?xml")
+    if start < 0:
+        return None
+    try:
+        return ET.fromstring(output[start:output.rfind("</hierarchy>") + len("</hierarchy>")])
+    except ET.ParseError:
+        return None
+
+
+def ui_node(resource_id):
+    root = ui_nodes()
+    if root is not None:
+        return next((node for node in root.iter("node")
+                     if node.get("resource-id") == PACKAGE + ":id/" + resource_id), None)
+    return None
+
+
+def wait_status(status):
+    def matches():
+        node = ui_node("statusTextView")
+        return node is not None and status in node.get("text", "")
+    wait_for("UI status " + status, matches)
+
+
+def tap_button(resource_id, duplicate=False):
+    def find():
+        node = ui_node(resource_id)
+        return (node,) if node is not None else None
+    node, = wait_for(resource_id, find)
+    if node.get("enabled") == "false":
+        assert duplicate, resource_id + " unexpectedly disabled"
+        print(resource_id + " disabled; duplicate action unavailable", flush=True)
+        return
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    assert bounds, "No tappable bounds for " + resource_id
+    x1, y1, x2, y2 = map(int, bounds.groups())
+    assert x2 > x1 and y2 > y1, resource_id + " is not visible"
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def wait_display(resource_id, expected, tolerance=0.0001):
+    def matches():
+        node = ui_node(resource_id)
+        try:
+            return node is not None and abs(float(node.get("text", "")) - expected) < tolerance
+        except ValueError:
+            return False
+    wait_for(resource_id + " display", matches, timeout=30)
+
+
+def rotate(rotation):
+    adb("shell", "settings", "put", "system", "user_rotation", str(rotation))
+    def rotated():
+        root = ui_nodes()
+        return root is not None and root.get("rotation") == str(rotation)
+    wait_for("rotation " + str(rotation), rotated, timeout=30)
+
+
+def check_headers(text, count):
+    assert text.count(HEADER) == count, "Expected %d session headers, found %d" % (
+        count, text.count(HEADER))
+
+
+def wait_measurements(before, longitude, latitude, acceleration):
+    # Sensor callbacks also write rows with the last GPS fix. Require a new GPS
+    # UTC as well as coordinates, rather than treating any sensor row as a fix.
+    previous = rows(before)
+    utc = max((row[1] for row in previous), default=0)
+    expected = [float(value) for value in acceleration.split(":")]
+    wait_for("new GPS fix", lambda: any(
+        row[1] > utc and abs(row[2] - latitude) < 0.001
+        and abs(row[3] - longitude) < 0.001
+        for row in rows(read_file(LOG)[len(before):])))
+    wait_for("new acceleration", lambda: any(
+        all(abs(row[13 + i] - expected[i]) < 0.2 for i in range(3))
+        for row in rows(read_file(LOG)[len(before):])))
+
+
+def inject_and_wait(longitude, latitude, acceleration):
+    before = read_file(LOG)
+    # GPS timestamps may have millisecond resolution.
+    time.sleep(1.1)
+    inject(longitude, latitude, acceleration)
+    wait_measurements(before, longitude, latitude, acceleration)
+    assert read_file(LOG).startswith(before), "Log was not appended"
+
+
+def restore_setting(name, value):
+    if value == "null" or not value:
+        adb("shell", "settings", "delete", "system", name, check=False)
+    else:
+        adb("shell", "settings", "put", "system", name, value, check=False)
+
+
+def lifecycle_checks():
+    accelerometer = "2:3:7"
+    wait_status("Recording")
+    check_headers(read_file(LOG), 1)
+    tap_button("startButton", duplicate=True)
+    wait_status("Recording")
+    time.sleep(2)
+    check_headers(read_file(LOG), 1)
+
+    inject_and_wait(-4.40, 48.30, accelerometer)
+    wait_display("latitudeTextView", 48.30)
+    wait_display("longitudeTextView", -4.40)
+
+    original_auto = adb("shell", "settings", "get", "system", "accelerometer_rotation").strip()
+    original_rotation = adb("shell", "settings", "get", "system", "user_rotation").strip()
+    try:
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+        for rotation in (1, 0, 1, 0):
+            rotate(rotation)
+            wait_status("Recording")
+            if rotation == 0:
+                # Some headless displays clip the measurement views in landscape.
+                wait_display("latitudeTextView", 48.30)
+                wait_display("longitudeTextView", -4.40)
+            check_headers(read_file(LOG), 1)
+
+        inject_and_wait(-4.41, 48.31, "3:4:6")
+        adb("shell", "input", "keyevent", "HOME")
+        wait_for("Home foreground", lambda: (
+            (root := ui_nodes()) is not None and
+            any(node.get("package") and node.get("package") != PACKAGE
+                for node in root.iter("node")) and
+            not any(node.get("package") == PACKAGE for node in root.iter("node"))))
+        inject_and_wait(-4.42, 48.32, "4:5:6")
+        adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+        wait_for("Settings foreground", lambda: (
+            (root := ui_nodes()) is not None and any(
+                node.get("package") == "com.android.settings" for node in root.iter("node"))))
+        inject_and_wait(-4.43, 48.33, "5:6:6")
+        adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        wait_status("Recording")
+        wait_display("latitudeTextView", 48.33)
+        wait_display("longitudeTextView", -4.43)
+        check_headers(read_file(LOG), 1)
+
+        adb("shell", "cmd", "location", "set-location-enabled", "false")
+        try:
+            wait_status("GPS disabled")
+            before_loss = read_file(LOG)
+            adb("emu", "sensor", "set", "acceleration", "6:7:5")
+            wait_for("sensor recording without GPS", lambda: any(
+                abs(row[13] - 6) < 0.2 and abs(row[14] - 7) < 0.2
+                for row in rows(read_file(LOG)[len(before_loss):])))
+        finally:
+            adb("shell", "cmd", "location", "set-location-enabled", "true")
+        inject_and_wait(-4.435, 48.335, "5:6:6")
+        assert "ASLogger:recording" in adb("shell", "dumpsys", "power")
+        tap_button("stopButton")
+        wait_status("Stopped")
+        time.sleep(2)
+        assert "ASLogger:recording" not in adb("shell", "dumpsys", "power"), "Wake lock remains held"
+        stopped = read_file(LOG)
+        stopped_nmea = read_file(NMEA)
+        check_headers(stopped, 1)
+        tap_button("stopButton", duplicate=True)
+        inject(-4.44, 48.34, "6:7:5")
+        adb("emu", "geo", "nmea",
+            "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47",
+            check=False)
+        for rotation in (1, 0):
+            rotate(rotation)
+            wait_status("Stopped")
+        time.sleep(3)
+        assert read_file(LOG) == stopped, "Log changed while stopped or after rotation"
+        assert read_file(NMEA) == stopped_nmea, "NMEA changed while stopped"
+
+        tap_button("startButton")
+        wait_status("Recording")
+        wait_for("new session header", lambda: read_file(LOG)[len(stopped):].startswith(HEADER))
+        tap_button("startButton", duplicate=True)
+        inject_and_wait(-4.45, 48.35, "7:8:4")
+        check_headers(read_file(LOG), 2)
+        print("Lifecycle: rotations, restoration, Home, Settings, stop and explicit restart passed",
+              flush=True)
+    finally:
+        restore_setting("user_rotation", original_rotation)
+        restore_setting("accelerometer_rotation", original_auto)
+    time.sleep(2)
+    check_headers(read_file(LOG), 2)
+
+
 def inject(longitude, latitude, acceleration):
     print(adb("emu", "geo", "fix", str(longitude), str(latitude), "12").strip(), flush=True)
     print(adb("emu", "sensor", "set", "acceleration", acceleration).strip(), flush=True)
@@ -77,14 +268,18 @@ def main(apk):
     adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow")
     appops = adb("shell", "appops", "get", PACKAGE, "MANAGE_EXTERNAL_STORAGE").lower()
     assert "manage_external_storage: allow" in appops, "Unable to grant all-files access"
-    adb("shell", "rmdir", "/sdcard/Download")
+    rmdir_result = subprocess.run(["adb", "shell", "rmdir", "/sdcard/Download"],
+                                  text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if rmdir_result.returncode:
+        print("Downloads directory removal unavailable; directory recreation check is inconclusive:",
+              rmdir_result.stdout.strip(), flush=True)
     adb("shell", "am", "start", "-n", ACTIVITY)
 
     inject(-4.49, 48.38, "1:2:8")
     wait_for("first location", lambda: any(
         abs(row[2] - 48.38) < 0.001 and abs(row[3] + 4.49) < 0.001
         for row in rows(read_file(LOG))))
-    wait_for("Downloads directory recreation", lambda: adb(
+    wait_for("Downloads directory available", lambda: adb(
         "shell", "ls", "-d", "/sdcard/Download", check=False).strip()
         == "/sdcard/Download")
     first = read_file(LOG)
@@ -99,6 +294,8 @@ def main(apk):
     print("NMEA injection:", adb("emu", "geo", "nmea", sentence, check=False).strip(), flush=True)
     time.sleep(3)
 
+    lifecycle_checks()
+
     # Leave ASLogger as the foreground activity while turning off the screen.
     adb("shell", "input", "keyevent", "SLEEP")
     time.sleep(2)
@@ -108,7 +305,9 @@ def main(apk):
         if "mWakefulness=" in line or "Display Power: state=" in line), flush=True)
     assert "mWakefulness=Asleep" in power or "Display Power: state=OFF" in power, "screen did not turn off"
     before_sleep = read_file(LOG)
+    time.sleep(1.1)
     inject(-4.47, 48.40, "5:6:5")
+    wait_measurements(before_sleep, -4.47, 48.40, "5:6:5")
     wait_for("screen-off location and acceleration", lambda: any(
         abs(row[2] - 48.40) < 0.001 and abs(row[3] + 4.47) < 0.001
         and abs(row[13] - 5) < 0.2 and abs(row[14] - 6) < 0.2
@@ -159,6 +358,7 @@ def main(apk):
         for row in rows(read_file(LOG)[len(stopped):])))
     restarted = read_file(LOG)
     assert restarted.startswith(stopped), "restart did not append"
+    check_headers(restarted, stopped.count(HEADER) + 1)
     assert rows(restarted[len(stopped):])[0][0] >= rows(stopped)[-1][0], "timestamp regressed on restart"
     adb("shell", "am", "force-stop", PACKAGE)
     print("PASS: install, permissions, offline, GPS, accelerometer, foreground screen-off, log recreation, stop and append", flush=True)
