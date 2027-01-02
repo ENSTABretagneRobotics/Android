@@ -69,7 +69,22 @@ def ui_node(resource_id):
 
 def wait_status(status):
     def matches():
-        node = ui_node("statusTextView")
+        root = ui_nodes()
+        if root is None:
+            return False
+        if any(node.get("package") == "com.google.android.gms"
+               and node.get("text") == "No location access" for node in root.iter("node")):
+            close = next((node for node in root.iter("node")
+                          if node.get("resource-id") == "android:id/button2"
+                          and node.get("text") == "Close"), None)
+            if close is not None:
+                bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", close.get("bounds", ""))
+                if bounds:
+                    x1, y1, x2, y2 = map(int, bounds.groups())
+                    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+            return False
+        node = next((node for node in root.iter("node")
+                     if node.get("resource-id") == PACKAGE + ":id/statusTextView"), None)
         return node is not None and status in node.get("text", "")
     wait_for("UI status " + status, matches)
 
