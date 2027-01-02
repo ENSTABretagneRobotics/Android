@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
 		@Override public void run() {
 			if (!resumed) return;
 			displaySnapshot();
-			handler.postDelayed(this, 1000);
+			handler.postDelayed(this, 3000);
 		}
 	};
 
@@ -120,9 +120,13 @@ public class MainActivity extends Activity {
 	private void displaySnapshot() {
 		if (service == null) return;
 		RecordingService.Snapshot snapshot = service.snapshot();
-		statusTextView.setText("Status: " + (commandError != null && !snapshot.recording
+		setTextIfChanged(statusTextView, "Status: " + (commandError != null && !snapshot.recording
 				? commandError : snapshot.status));
-		for (int i = 0; i < values.length; i++) values[i].setText(snapshot.values.get(i));
+		for (int i = 0; i < values.length; i++) setTextIfChanged(values[i], snapshot.values.get(i));
+	}
+
+	private void setTextIfChanged(TextView view, String text) {
+		if (!text.contentEquals(view.getText())) view.setText(text);
 	}
 
 	private void ensurePermissionsAndStart() {

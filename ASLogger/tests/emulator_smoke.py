@@ -370,5 +370,9 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1])
     except Exception:
+        print("UI dump:", adb("shell", "uiautomator", "dump",
+                               "/sdcard/aslogger-window.xml", check=False), file=sys.stderr)
+        print(adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False), file=sys.stderr)
+        print(adb("shell", "dumpsys", "activity", "activities", check=False), file=sys.stderr)
         print(adb("logcat", "-d", "-t", "500", check=False), file=sys.stderr)
         raise
