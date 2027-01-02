@@ -48,8 +48,8 @@ def rows(text):
 
 
 def ui_nodes():
-    # /dev/tty avoids leaving a dump file on the device.
-    output = adb("exec-out", "uiautomator", "dump", "/dev/tty", check=False)
+    adb("shell", "uiautomator", "dump", "/sdcard/aslogger-window.xml", check=False)
+    output = adb("shell", "cat", "/sdcard/aslogger-window.xml", check=False)
     start = output.find("<?xml")
     if start < 0:
         return None
@@ -199,6 +199,8 @@ def lifecycle_checks():
                 for row in rows(read_file(LOG)[len(before_loss):])))
         finally:
             adb("shell", "cmd", "location", "set-location-enabled", "true")
+        wait_for("GPS provider re-enabled", lambda: "true" in adb(
+            "shell", "cmd", "location", "is-location-enabled").lower())
         inject_and_wait(-4.435, 48.335, "5:6:6")
         assert "ASLogger:recording" in adb("shell", "dumpsys", "power")
         tap_button("stopButton")

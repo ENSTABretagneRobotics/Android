@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
 	private boolean resumed;
 	private boolean bound;
 	private RecordingService.LocalBinder service;
+	private String commandError;
 	private TextView statusTextView;
 	private final TextView[] values = new TextView[17];
 	private static final int[] VALUE_IDS = {
@@ -64,16 +65,19 @@ public class MainActivity extends Activity {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
 		pendingStart = savedInstanceState == null || savedInstanceState.getBoolean(PENDING_START);
+		if (savedInstanceState != null) commandError = savedInstanceState.getString("commandError");
 		statusTextView = (TextView) findViewById(R.id.statusTextView);
 		for (int i = 0; i < values.length; i++) values[i] = (TextView) findViewById(VALUE_IDS[i]);
 		findViewById(R.id.startButton).setOnClickListener(new View.OnClickListener() {
 			@Override public void onClick(View view) {
+				commandError = null;
 				pendingStart = true;
 				ensurePermissionsAndStart();
 			}
 		});
 		findViewById(R.id.stopButton).setOnClickListener(new View.OnClickListener() {
 			@Override public void onClick(View view) {
+				commandError = null;
 				pendingStart = false;
 				startService(new Intent(MainActivity.this, RecordingService.class)
 						.setAction(RecordingService.STOP));
@@ -109,13 +113,15 @@ public class MainActivity extends Activity {
 
 	@Override protected void onSaveInstanceState(Bundle state) {
 		state.putBoolean(PENDING_START, pendingStart);
+		state.putString("commandError", commandError);
 		super.onSaveInstanceState(state);
 	}
 
 	private void displaySnapshot() {
 		if (service == null) return;
 		RecordingService.Snapshot snapshot = service.snapshot();
-		statusTextView.setText("Status: " + snapshot.status);
+		statusTextView.setText("Status: " + (commandError != null && !snapshot.recording
+				? commandError : snapshot.status));
 		for (int i = 0; i < values.length; i++) values[i].setText(snapshot.values.get(i));
 	}
 
@@ -155,7 +161,8 @@ public class MainActivity extends Activity {
 			else startService(intent);
 		} catch (IllegalStateException | SecurityException e) {
 			Log.e("ASLogger", "Cannot start recording service", e);
-			statusTextView.setText("Status: Cannot start recording: " + e.getMessage());
+			commandError = "Cannot start recording: " + e.getMessage();
+			statusTextView.setText("Status: " + commandError);
 		}
 	}
 

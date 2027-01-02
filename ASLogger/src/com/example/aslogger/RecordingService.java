@@ -245,7 +245,9 @@ public class RecordingService extends Service {
 	private synchronized Snapshot snapshot() {
 		String detail = status;
 		if (recording) {
-			if (locationManager != null && !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER))
+			if (!PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION))
+				detail += " (location permission lost)";
+			else if (locationManager != null && !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER))
 				detail += " (GPS disabled)";
 			else if (utcMilliTime == 0) detail += " (waiting for GPS)";
 			if (issues.length() != 0) detail += " (" + issues + ")";
