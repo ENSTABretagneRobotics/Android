@@ -1,150 +1,140 @@
 package com.example.aslogger;
 
-import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
-import java.io.PrintWriter;
-
 import android.Manifest;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
-import android.location.Location;
-import android.location.LocationListener;
-import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.PowerManager;
+import android.os.Handler;
+import android.os.IBinder;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Menu;
+import android.view.View;
 import android.widget.TextView;
-import android.widget.Toast;
 
 public class MainActivity extends Activity {
-
 	private static final int REQUEST_PERMISSIONS = 1;
-	private boolean recordingStarted;
+	private static final String PENDING_START = "pendingStart";
+	private final Handler handler = new Handler();
+	private boolean pendingStart;
 	private boolean requestingPermissions;
 	private boolean storageDialogVisible;
-	private boolean permissionDenied;
-	private boolean writeErrorReported;
+	private boolean resumed;
+	private boolean bound;
+	private RecordingService.LocalBinder service;
+	private String commandError;
+	private TextView statusTextView;
+	private final TextView[] values = new TextView[17];
+	private static final int[] VALUE_IDS = {
+			R.id.systemNanoTimeTextView, R.id.utcMilliTimeTextView, R.id.latitudeTextView,
+			R.id.longitudeTextView, R.id.altitudeTextView, R.id.speedTextView, R.id.bearingTextView,
+			R.id.azimuthTextView, R.id.pitchTextView, R.id.rollTextView, R.id.gyrxTextView,
+			R.id.gyryTextView, R.id.gyrzTextView, R.id.accxTextView, R.id.accyTextView,
+			R.id.acczTextView, R.id.nmeaTextView
+	};
 
-	private PowerManager powerManager;
-	private PowerManager.WakeLock sdwl;
-	private PowerManager.WakeLock pwl;
+	private final Runnable refresh = new Runnable() {
+		@Override public void run() {
+			if (!resumed) return;
+			displaySnapshot();
+			handler.postDelayed(this, 3000);
+		}
+	};
 
-	private LocationManager locationManager;
-	private NmeaListenerCompat onNmeaMessageListener;
-	private LocationListener locationListener;
-	private SensorManager sensorManager;
-	private Sensor orientation;
-	private SensorEventListener orientationListener;
-	private Sensor gyroscope;
-	private SensorEventListener gyroscopeListener;
-	private Sensor accelerometer;
-	private SensorEventListener accelerometerListener;
+	private final ServiceConnection connection = new ServiceConnection() {
+		@Override public void onServiceConnected(ComponentName name, IBinder binder) {
+			service = (RecordingService.LocalBinder) binder;
+			displaySnapshot();
+			ensurePermissionsAndStart();
+		}
+		@Override public void onServiceDisconnected(ComponentName name) {
+			service = null;
+			statusTextView.setText("Status: Service disconnected");
+		}
+	};
 
-	long systemNanoTime;
-
-	long utcMilliTime;
-	double latitude;
-	double longitude;
-	double altitude;
-	double speed;
-	double bearing;
-
-	double azimuth;
-	double pitch;
-	double roll;
-
-	double gyrx;
-	double gyry;
-	double gyrz;
-
-	double accx;
-	double accy;
-	double accz;
-
-	TextView systemNanoTimeTextView;
-
-	TextView utcMilliTimeTextView;
-	TextView latitudeTextView;
-	TextView longitudeTextView;
-	TextView altitudeTextView;
-	TextView speedTextView;
-	TextView bearingTextView;
-
-	TextView azimuthTextView;
-	TextView pitchTextView;
-	TextView rollTextView;
-
-	TextView gyrxTextView;
-	TextView gyryTextView;
-	TextView gyrzTextView;
-
-	TextView accxTextView;
-	TextView accyTextView;
-	TextView acczTextView;
-
-	TextView nmeaTextView;
-
-	@Override
-	protected void onCreate(Bundle savedInstanceState) {
+	@Override protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
 		setContentView(R.layout.activity_main);
-
-		// Dim screen and prevent CPU sleep...
-		powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
-		sdwl = powerManager.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, this
-				.getApplication().toString());
-		pwl = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, this
-				.getApplication().toString());
-		sdwl.acquire();
-		pwl.acquire();
-
-		systemNanoTimeTextView = (TextView) findViewById(R.id.systemNanoTimeTextView);
-
-		utcMilliTimeTextView = (TextView) findViewById(R.id.utcMilliTimeTextView);
-		latitudeTextView = (TextView) findViewById(R.id.latitudeTextView);
-		longitudeTextView = (TextView) findViewById(R.id.longitudeTextView);
-		altitudeTextView = (TextView) findViewById(R.id.altitudeTextView);
-		speedTextView = (TextView) findViewById(R.id.speedTextView);
-		bearingTextView = (TextView) findViewById(R.id.bearingTextView);
-
-		azimuthTextView = (TextView) findViewById(R.id.azimuthTextView);
-		pitchTextView = (TextView) findViewById(R.id.pitchTextView);
-		rollTextView = (TextView) findViewById(R.id.rollTextView);
-
-		gyrxTextView = (TextView) findViewById(R.id.gyrxTextView);
-		gyryTextView = (TextView) findViewById(R.id.gyryTextView);
-		gyrzTextView = (TextView) findViewById(R.id.gyrzTextView);
-
-		accxTextView = (TextView) findViewById(R.id.accxTextView);
-		accyTextView = (TextView) findViewById(R.id.accyTextView);
-		acczTextView = (TextView) findViewById(R.id.acczTextView);
-
-		nmeaTextView = (TextView) findViewById(R.id.nmeaTextView);
-
-		locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+		pendingStart = savedInstanceState == null || savedInstanceState.getBoolean(PENDING_START);
+		if (savedInstanceState != null) commandError = savedInstanceState.getString("commandError");
+		statusTextView = (TextView) findViewById(R.id.statusTextView);
+		for (int i = 0; i < values.length; i++) values[i] = (TextView) findViewById(VALUE_IDS[i]);
+		findViewById(R.id.startButton).setOnClickListener(new View.OnClickListener() {
+			@Override public void onClick(View view) {
+				commandError = null;
+				pendingStart = true;
+				ensurePermissionsAndStart();
+			}
+		});
+		findViewById(R.id.stopButton).setOnClickListener(new View.OnClickListener() {
+			@Override public void onClick(View view) {
+				commandError = null;
+				pendingStart = false;
+				startService(new Intent(MainActivity.this, RecordingService.class)
+						.setAction(RecordingService.STOP));
+			}
+		});
 	}
 
-	@Override
-	protected void onResume() {
+	@Override protected void onStart() {
+		super.onStart();
+		bound = bindService(new Intent(this, RecordingService.class), connection, Context.BIND_AUTO_CREATE);
+		if (!bound) statusTextView.setText("Status: Unable to connect to recording service");
+	}
+
+	@Override protected void onResume() {
 		super.onResume();
+		resumed = true;
+		handler.post(refresh);
 		ensurePermissionsAndStart();
 	}
 
+	@Override protected void onPause() {
+		resumed = false;
+		handler.removeCallbacks(refresh);
+		super.onPause();
+	}
+
+	@Override protected void onStop() {
+		if (bound) unbindService(connection);
+		bound = false;
+		service = null;
+		super.onStop();
+	}
+
+	@Override protected void onSaveInstanceState(Bundle state) {
+		state.putBoolean(PENDING_START, pendingStart);
+		state.putString("commandError", commandError);
+		super.onSaveInstanceState(state);
+	}
+
+	private void displaySnapshot() {
+		if (service == null) return;
+		RecordingService.Snapshot snapshot = service.snapshot();
+		setTextIfChanged(statusTextView, "Status: " + (commandError != null && !snapshot.recording
+				? commandError : snapshot.status));
+		for (int i = 0; i < values.length; i++) setTextIfChanged(values[i], snapshot.values.get(i));
+	}
+
+	private void setTextIfChanged(TextView view, String text) {
+		if (!text.contentEquals(view.getText())) view.setText(text);
+	}
+
 	private void ensurePermissionsAndStart() {
-		if (recordingStarted || requestingPermissions || storageDialogVisible || permissionDenied) return;
+		if (!pendingStart || !resumed || service == null || requestingPermissions || storageDialogVisible) return;
+		if (service.snapshot().recording) {
+			pendingStart = false;
+			return;
+		}
 		boolean locationGranted = PermissionCompat.hasPermission(this, Manifest.permission.ACCESS_FINE_LOCATION);
 		boolean storageGranted = Build.VERSION.SDK_INT >= 30
 				|| PermissionCompat.hasPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
@@ -168,21 +158,26 @@ public class MainActivity extends Activity {
 					.setCancelable(false).show();
 			return;
 		}
-		startRecording();
+		pendingStart = false;
+		Intent intent = new Intent(this, RecordingService.class).setAction(RecordingService.START);
+		try {
+			if (Build.VERSION.SDK_INT >= 26) Api26.startForegroundService(this, intent);
+			else startService(intent);
+		} catch (IllegalStateException | SecurityException e) {
+			Log.e("ASLogger", "Cannot start recording service", e);
+			commandError = "Cannot start recording: " + e.getMessage();
+			statusTextView.setText("Status: " + commandError);
+		}
 	}
 
-	@Override
-	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+	@Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
 		super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 		if (requestCode != REQUEST_PERMISSIONS) return;
 		requestingPermissions = false;
-		if (grantResults.length == 0) {
-			permissionDenied = true;
-		}
-		for (int result : grantResults) {
-			if (result != PackageManager.PERMISSION_GRANTED) permissionDenied = true;
-		}
-		if (permissionDenied) {
+		boolean denied = grantResults.length == 0;
+		for (int result : grantResults) if (result != PackageManager.PERMISSION_GRANTED) denied = true;
+		if (denied) {
+			pendingStart = false;
 			new AlertDialog.Builder(this)
 					.setMessage("Location and storage permissions are required to record to Downloads.")
 					.setPositiveButton("App settings", (dialog, which) -> {
@@ -197,226 +192,15 @@ public class MainActivity extends Activity {
 		ensurePermissionsAndStart();
 	}
 
-	private void startRecording() {
-		recordingStarted = true;
-		// Set up file header.
-
-		// Get the directory for the user's public download directory.
-		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
-		appendLine(file, "systemNanoTime (in ns);utcMilliTime (in ms);latitude (in deg);longitude (in deg);altitude (in m);speed (in m/s);bearing (in deg);azimuth (in deg);pitch (in deg);roll (in deg);gyrx (in rad/s);gyry (in rad/s);gyrz (in rad/s);accx (in m/s2);accy (in m/s2);accz (in m/s2);");
-		// Define a listener that responds to NMEA updates. NMEA is the
-		// low-level GPS protocol.
-		onNmeaMessageListener = NmeaListenerCompat.register(locationManager,
-				new NmeaListenerCompat.Callback() {
-			public void onNmeaMessage(String nmea, long timestamp) {
-
-				// Specific NMEA raw data file.
-
-				// Get the directory for the user's public download directory.
-				File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "nmea.txt");
-				appendLine(file, nmea);
-				nmeaTextView.setText(nmea);
-			}
-		});
-		if (!onNmeaMessageListener.isRegistered()) {
-			Log.w("ASLogger", "Unable to register NMEA listener");
-		}
-
-		// Define a listener that responds to location updates.
-		locationListener = new LocationListener() {
-			public void onLocationChanged(Location location) {
-				// Called when a new location is found by the location provider.
-				systemNanoTime = System.nanoTime();
-				utcMilliTime = location.getTime();
-				latitude = location.getLatitude();
-				longitude = location.getLongitude();
-				altitude = location.getAltitude();
-				speed = location.getSpeed();
-				bearing = location.getBearing();
-				saveToFile();
-				systemNanoTimeTextView.setText(String.valueOf(systemNanoTime));
-				utcMilliTimeTextView.setText(String.valueOf(utcMilliTime));
-				latitudeTextView.setText(String.valueOf(latitude));
-				longitudeTextView.setText(String.valueOf(longitude));
-				altitudeTextView.setText(String.valueOf(altitude));
-				speedTextView.setText(String.valueOf(speed));
-				bearingTextView.setText(String.valueOf(bearing));
-			}
-
-			public void onStatusChanged(String provider, int status,
-					Bundle extras) {
-			}
-
-			public void onProviderEnabled(String provider) {
-			}
-
-			public void onProviderDisabled(String provider) {
-			}
-		};
-
-		// Register the listener with the Location Manager to receive location
-		// updates from GPS.
-		try {
-			locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0,
-					0, locationListener);
-		} catch (SecurityException e) {
-			Log.e("ASLogger", "Location permission was revoked while starting GPS updates", e);
-			Toast.makeText(this, "Cannot access GPS: " + e.getMessage(), Toast.LENGTH_LONG).show();
-		}
-
-		// For 2.2 : TYPE_ORIENTATION (but deprecated and probably replaced by
-		// TYPE_ROTATION_VECTOR), TYPE_GYROSCOPE declared but not fully
-		// available until 2.3.
-
-		sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
-		orientation = sensorManager.getDefaultSensor(Sensor.TYPE_ORIENTATION);
-		gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-		accelerometer = sensorManager
-				.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-
-		// Define a listener that responds to orientation updates.
-		orientationListener = new SensorEventListener() {
-			public void onSensorChanged(SensorEvent event) {
-				systemNanoTime = System.nanoTime();
-				azimuth = event.values[0];
-				pitch = event.values[1];
-				roll = event.values[2];
-				saveToFile();
-				systemNanoTimeTextView.setText(String.valueOf(systemNanoTime));
-				azimuthTextView.setText(String.valueOf(azimuth));
-				pitchTextView.setText(String.valueOf(pitch));
-				rollTextView.setText(String.valueOf(roll));
-			}
-
-			public void onAccuracyChanged(Sensor sensor, int accuracy) {
-			}
-		};
-
-		sensorManager.registerListener(orientationListener, orientation,
-				SensorManager.SENSOR_DELAY_NORMAL);
-
-		// Define a listener that responds to gyroscope updates.
-		gyroscopeListener = new SensorEventListener() {
-			public void onSensorChanged(SensorEvent event) {
-				systemNanoTime = System.nanoTime();
-				gyrx = event.values[0];
-				gyry = event.values[1];
-				gyrz = event.values[2];
-				saveToFile();
-				systemNanoTimeTextView.setText(String.valueOf(systemNanoTime));
-				gyrxTextView.setText(String.valueOf(gyrx));
-				gyryTextView.setText(String.valueOf(gyry));
-				gyrzTextView.setText(String.valueOf(gyrz));
-			}
-
-			public void onAccuracyChanged(Sensor sensor, int accuracy) {
-			}
-		};
-
-		sensorManager.registerListener(gyroscopeListener, gyroscope,
-				SensorManager.SENSOR_DELAY_NORMAL);
-
-		// Define a listener that responds to accelerometer updates.
-		accelerometerListener = new SensorEventListener() {
-			public void onSensorChanged(SensorEvent event) {
-				systemNanoTime = System.nanoTime();
-				accx = event.values[0];
-				accy = event.values[1];
-				accz = event.values[2];
-				saveToFile();
-				systemNanoTimeTextView.setText(String.valueOf(systemNanoTime));
-				accxTextView.setText(String.valueOf(accx));
-				accyTextView.setText(String.valueOf(accy));
-				acczTextView.setText(String.valueOf(accz));
-			}
-
-			public void onAccuracyChanged(Sensor sensor, int accuracy) {
-			}
-		};
-
-		sensorManager.registerListener(accelerometerListener, accelerometer,
-				SensorManager.SENSOR_DELAY_NORMAL);
-
-		if (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-			enableLocationSettings();
-		}
-	}
-
-	@Override
-	public void onDestroy() {
-		super.onDestroy(); // Always call the superclass method first.
-
-		if (sensorManager != null) {
-			sensorManager.unregisterListener(accelerometerListener);
-			sensorManager.unregisterListener(gyroscopeListener);
-			sensorManager.unregisterListener(orientationListener);
-		}
-		if (locationListener != null) locationManager.removeUpdates(locationListener);
-		if (onNmeaMessageListener != null) onNmeaMessageListener.unregister();
-		pwl.release();
-		sdwl.release();
-	}
-
-	@Override
-	public boolean onCreateOptionsMenu(Menu menu) {
-		// Inflate the menu; this adds items to the action bar if it is present.
+	@Override public boolean onCreateOptionsMenu(Menu menu) {
 		getMenuInflater().inflate(R.menu.activity_main, menu);
 		return true;
 	}
 
-	@Override
-	protected void onStart() {
-		super.onStart(); // Always call the superclass method first.
-
-		// The activity is either being restarted or started for the first time
-		// so this is where we should make sure that GPS is enabled.
-
-		// Check if GPS is enabled.
-		if (recordingStarted && !locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-			// Allow the user to enable manually GPS.
-			enableLocationSettings();
+	@TargetApi(26)
+	private static final class Api26 {
+		static void startForegroundService(Context context, Intent intent) {
+			context.startForegroundService(intent);
 		}
-	}
-
-	@Override
-	protected void onStop() {
-		super.onStop(); // Always call the superclass method first.
-	}
-
-	private void saveToFile() {
-		// Get the directory for the user's public download directory.
-		File file = new File(AllFilesAccessCompat.getDownloadsDirectory(), "log.txt");
-		appendLine(file, systemNanoTime + ";" + utcMilliTime + ";" + latitude
-				+ ";" + longitude + ";" + altitude + ";" + speed + ";"
-				+ bearing + ";" + azimuth + ";" + pitch + ";" + roll + ";"
-				+ gyrx + ";" + gyry + ";" + gyrz + ";" + accx + ";" + accy
-				+ ";" + accz + ";");
-	}
-
-	private void appendLine(File file, String line) {
-		PrintWriter out = null;
-		try {
-			File parent = file.getParentFile();
-			if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory()) {
-				throw new IOException("Unable to create " + parent);
-			}
-			out = new PrintWriter(new BufferedWriter(new FileWriter(file, true)));
-			out.println(line);
-			if (out.checkError()) throw new IOException("Unable to write " + file);
-		} catch (IOException | SecurityException e) {
-			if (!writeErrorReported) {
-				writeErrorReported = true;
-				Log.e("ASLogger", "Unable to write " + file, e);
-				Toast.makeText(this, "Cannot write to Downloads: " + e.getMessage(), Toast.LENGTH_LONG).show();
-			}
-		} finally {
-			if (out != null) out.close();
-		}
-	}
-
-	private void enableLocationSettings() {
-		Intent settingsIntent = new Intent(
-				Settings.ACTION_LOCATION_SOURCE_SETTINGS);
-		startActivity(settingsIntent);
 	}
 }

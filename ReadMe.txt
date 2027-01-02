@@ -11,7 +11,8 @@ _ GPSSMS : Send repeatedly SMS with GPS info. Using SMS Backup & Restore (see ht
 Some similar applications are also partially available for the HTC HD2 (Windows Mobile 6.5), see http://www.ensta-bretagne.fr/lebars/WindowsMobile65.zip .
 
 Usage : 
-_ Some apps such as ASLogger and possibly GPSSMS and others might require to disable auto screen rotation, stay on the foreground and leave the screen on to work properly.
+_ ASLogger starts recording on a fresh launch after permissions are granted. Use Start and Stop to control recording; recording continues in a foreground service when the activity is recreated or the screen is off. Tap its notification to stop. Android or device power management can still interrupt recording.
+_ Some apps such as GPSSMS and others might require to disable auto screen rotation, stay on the foreground and leave the screen on to work properly.
 
 Installation :
 _ From the smartphone, go to https://github.com/ENSTABretagneRobotics/Android/branches/all, choose an Android version close to the one you have, and launch the .apk file (in the bin folder of each project of this webpage). 
