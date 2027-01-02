@@ -31,8 +31,25 @@ def wait_for(description, fn, timeout=60):
 
 def read_file(path):
     result = subprocess.run(["adb", "exec-out", "cat", path], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL)
-    return result.stdout.decode("utf-8", errors="replace") if result.returncode == 0 else ""
+                            stderr=subprocess.PIPE)
+    if result.returncode:
+        error = (result.stderr + result.stdout).decode("utf-8", errors="replace")
+        if "No such file or directory" in error:
+            return ""
+        raise RuntimeError("Unable to read " + path + ": " + error.strip())
+    return result.stdout.decode("utf-8", errors="replace")
+
+
+def active_wake_locks():
+    lines = adb("shell", "dumpsys", "power").splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith("Wake Locks: size=")), None)
+    assert start is not None, "Active wake-lock section missing from dumpsys power"
+    active = []
+    for line in lines[start + 1:]:
+        if not line.strip():
+            break
+        active.append(line)
+    return "\n".join(active)
 
 
 def rows(text):
@@ -217,11 +234,11 @@ def lifecycle_checks():
         wait_for("GPS provider re-enabled", lambda: "true" in adb(
             "shell", "cmd", "location", "is-location-enabled").lower())
         inject_and_wait(-4.435, 48.335, "5:6:6")
-        assert "ASLogger:recording" in adb("shell", "dumpsys", "power")
+        assert "ASLogger:recording" in active_wake_locks(), "Recording wake lock not held"
         tap_button("stopButton")
         wait_status("Stopped")
         time.sleep(2)
-        assert "ASLogger:recording" not in adb("shell", "dumpsys", "power"), "Wake lock remains held"
+        assert "ASLogger:recording" not in active_wake_locks(), "Wake lock remains held"
         stopped = read_file(LOG)
         stopped_nmea = read_file(NMEA)
         check_headers(stopped, 1)
